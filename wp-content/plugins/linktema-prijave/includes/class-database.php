@@ -2,7 +2,7 @@
 defined('ABSPATH') || exit;
 
 final class LinkTema_Prijave_Database {
-    const VERSION = '0.3.18';
+    const VERSION = '0.3.19';
 
     public static function registrations_table() {
         global $wpdb;
@@ -43,6 +43,8 @@ final class LinkTema_Prijave_Database {
             deposit_amount decimal(10,2) NOT NULL DEFAULT 0.00,
             trip_info_subject varchar(255) NOT NULL DEFAULT '',
             trip_info_body longtext NULL,
+            cancellation_email_subject varchar(255) NOT NULL DEFAULT '',
+            cancellation_email_body longtext NULL,
             is_cancelled tinyint(1) NOT NULL DEFAULT 0,
             cancellation_reason text NULL,
             created_at datetime NOT NULL, created_by bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -57,6 +59,8 @@ final class LinkTema_Prijave_Database {
         self::add_column($calculations, 'deposit_amount', 'decimal(10,2) NOT NULL DEFAULT 0.00 AFTER own_transport_price');
         self::add_column($calculations, 'trip_info_subject', "varchar(255) NOT NULL DEFAULT '' AFTER deposit_amount");
         self::add_column($calculations, 'trip_info_body', 'longtext NULL AFTER trip_info_subject');
+        self::add_column($calculations, 'cancellation_email_subject', "varchar(255) NOT NULL DEFAULT '' AFTER trip_info_body");
+        self::add_column($calculations, 'cancellation_email_body', 'longtext NULL AFTER cancellation_email_subject');
         self::add_column($calculations, 'is_cancelled', 'tinyint(1) NOT NULL DEFAULT 0 AFTER deposit_amount');
         self::add_column($calculations, 'cancellation_reason', 'text NULL AFTER is_cancelled');
         self::add_column($registrations, 'height', "varchar(20) NOT NULL DEFAULT '' AFTER phone");

@@ -11,6 +11,9 @@
     <?php if ($trip_info_notice === 'saved') : ?><div class="notice notice-success is-dismissible"><p>Trip information text has been saved.</p></div><?php endif; ?>
     <?php if ($trip_info_sent) : ?><div class="notice notice-success is-dismissible"><p>Info pred put je poslat na <?php echo esc_html($trip_info_sent); ?> <?php echo $trip_info_sent === 1 ? 'adresu' : 'adresa'; ?>.</p></div><?php endif; ?>
     <?php if ($trip_info_failed) : ?><div class="notice notice-error"><p>Slanje nije uspelo za <?php echo esc_html($trip_info_failed); ?> <?php echo $trip_info_failed === 1 ? 'adresu' : 'adresa'; ?>.</p></div><?php endif; ?>
+    <?php if ($cancellation_email_notice === 'saved') : ?><div class="notice notice-success is-dismissible"><p>Cancellation email text has been saved.</p></div><?php endif; ?>
+    <?php if ($cancellation_email_sent) : ?><div class="notice notice-success is-dismissible"><p>Mejl o otkazivanju je poslat na <?php echo esc_html($cancellation_email_sent); ?> <?php echo $cancellation_email_sent === 1 ? 'adresu' : 'adresa'; ?>.</p></div><?php endif; ?>
+    <?php if ($cancellation_email_failed) : ?><div class="notice notice-error"><p>Slanje nije uspelo za <?php echo esc_html($cancellation_email_failed); ?> <?php echo $cancellation_email_failed === 1 ? 'adresu' : 'adresa'; ?>.</p></div><?php endif; ?>
 
     <form id="linktema-calculation-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" data-base-price="<?php echo esc_attr($base_price); ?>">
         <input type="hidden" name="action" value="linktema_save_calculation">
@@ -29,7 +32,7 @@
                     <input id="linktema-deposit-amount" name="deposit_amount" type="number" min="0" step="1" value="<?php echo esc_attr($deposit_amount ?: ''); ?>" placeholder="npr. 5000">
                 </p>
                 <p class="linktema-cancellation-field">
-                    <label><input type="checkbox" name="is_cancelled" value="1" <?php checked(!empty($calculation->is_cancelled)); ?>> <strong>Otkazano</strong></label>
+                    <label><input id="linktema-is-cancelled" type="checkbox" name="is_cancelled" value="1" <?php checked(!empty($calculation->is_cancelled)); ?>> <strong>Otkazano</strong></label>
                 </p>
                 <p class="linktema-cancellation-field">
                     <label for="linktema-cancellation-reason"><strong>Razlog otkazivanja</strong></label>
@@ -107,7 +110,11 @@
         <div class="linktema-calculation-summary" style="margin-left:<?php echo esc_attr($summary_offset); ?>;"><strong><span id="linktema-total-price"><?php echo esc_html($this->money_label($total_price)); ?> RSD</span></strong></div>
         <p class="submit linktema-calculation-actions">
             <span><button class="button button-primary" type="submit">Sačuvaj tabelu</button> <a class="button" href="<?php echo esc_url($export_url); ?>">Export to CSV</a></span>
-            <button type="button" id="linktema-open-trip-info" class="button button-primary" title="Primalaca sa mejlom: <?php echo esc_attr($trip_info_recipient_count); ?>"<?php disabled($trip_info_recipient_count === 0); ?>>Pošalji email info pred put</button>
+            <span class="linktema-calculation-email-actions">
+                <?php $show_cancellation_email_button = !empty($calculation->is_cancelled) && trim((string) ($calculation->cancellation_reason ?? '')) !== ''; ?>
+                <button type="button" id="linktema-open-cancellation-email" class="button" data-has-recipients="<?php echo $cancellation_email_recipient_count ? '1' : '0'; ?>" title="Primalaca sa mejlom: <?php echo esc_attr($cancellation_email_recipient_count); ?>"<?php echo $show_cancellation_email_button ? '' : ' hidden'; ?><?php disabled($cancellation_email_recipient_count === 0); ?>>Pošalji email o otkazivanju</button>
+                <button type="button" id="linktema-open-trip-info" class="button button-primary" title="Primalaca sa mejlom: <?php echo esc_attr($trip_info_recipient_count); ?>"<?php disabled($trip_info_recipient_count === 0); ?>>Pošalji email info pred put</button>
+            </span>
         </p>
     </form>
 
@@ -116,12 +123,41 @@
         <div class="linktema-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="linktema-trip-info-title">
             <button type="button" class="linktema-modal-close" aria-label="Zatvori" data-linktema-close-modal>×</button>
             <h2 id="linktema-trip-info-title">Trip information</h2>
-            <p>This email will be sent individually to <?php echo esc_html($trip_info_recipient_count); ?> recipients with an email address.</p>
+            <p>Select recipients for this email.</p>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" data-trip-info-mode="send" onsubmit="return this.dataset.tripInfoMode === 'save' || confirm('Send trip information to ' + this.querySelectorAll('input[name=\"trip_info_recipients[]\"]:checked').length + ' selected recipients?');">
+                <input type="hidden" name="action" value="linktema_send_trip_info">
+                <input type="hidden" name="calculation_id" value="<?php echo esc_attr($calculation_id); ?>">
+                <?php wp_nonce_field('linktema_send_trip_info_' . $calculation_id); ?>
+                <div class="linktema-trip-info-recipients">
+                    <strong>Recipients</strong>
+                    <?php if ($trip_info_recipients) : ?>
+                        <ul>
+                            <?php foreach ($trip_info_recipients as $recipient) : ?>
+                                <li><label><input type="checkbox" name="trip_info_recipients[]" value="<?php echo esc_attr($recipient['email']); ?>" checked> <?php echo esc_html($recipient['name']); ?> — <?php echo esc_html($recipient['email']); ?></label></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php else : ?>
+                        <p>No email addresses found in this calculation.</p>
+                    <?php endif; ?>
+                </div>
+                <p><label for="linktema-trip-info-subject"><strong>Subject</strong></label><br><input class="regular-text" id="linktema-trip-info-subject" name="trip_info_subject" value="<?php echo esc_attr($trip_info['subject']); ?>" required></p>
+                <p><label for="linktema-trip-info-body"><strong>Email text</strong></label><br><textarea class="large-text" rows="20" id="linktema-trip-info-body" name="trip_info_body" required><?php echo esc_textarea($trip_info['body']); ?></textarea></p>
+                <p class="submit"><button type="submit" class="button" name="trip_info_mode" value="save" onclick="this.form.dataset.tripInfoMode='save';">Save</button> <button type="submit" class="button button-primary" id="linktema-send-trip-info" name="trip_info_mode" value="send" onclick="this.form.dataset.tripInfoMode='send';">Send to <?php echo esc_html($trip_info_recipient_count); ?> recipients</button> <button type="button" class="button" data-linktema-close-modal>Cancel</button></p>
+            </form>
+        </div>
+    </div>
+
+    <div id="linktema-cancellation-email-modal" class="linktema-modal" hidden>
+        <div class="linktema-modal-backdrop" data-linktema-close-modal></div>
+        <div class="linktema-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="linktema-cancellation-email-title">
+            <button type="button" class="linktema-modal-close" aria-label="Zatvori" data-linktema-close-modal>×</button>
+            <h2 id="linktema-cancellation-email-title">Cancellation email</h2>
+            <p>This email will be sent individually to <?php echo esc_html($cancellation_email_recipient_count); ?> recipients with an email address.</p>
             <div class="linktema-trip-info-recipients">
                 <strong>Recipients</strong>
-                <?php if ($trip_info_recipients) : ?>
+                <?php if ($cancellation_email_recipients) : ?>
                     <ul>
-                        <?php foreach ($trip_info_recipients as $recipient) : ?>
+                        <?php foreach ($cancellation_email_recipients as $recipient) : ?>
                             <li><?php echo esc_html($recipient['name']); ?> — <a href="mailto:<?php echo esc_attr($recipient['email']); ?>"><?php echo esc_html($recipient['email']); ?></a></li>
                         <?php endforeach; ?>
                     </ul>
@@ -129,13 +165,15 @@
                     <p>No email addresses found in this calculation.</p>
                 <?php endif; ?>
             </div>
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" data-trip-info-mode="send" onsubmit="return this.dataset.tripInfoMode === 'save' || confirm('Send trip information to <?php echo esc_js($trip_info_recipient_count); ?> recipients?');">
-                <input type="hidden" name="action" value="linktema_send_trip_info">
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" data-cancellation-email-mode="send" onsubmit="return this.dataset.cancellationEmailMode === 'save' || confirm('Send cancellation email to <?php echo esc_js($cancellation_email_recipient_count); ?> recipients?');">
+                <input type="hidden" name="action" value="linktema_send_cancellation_email">
                 <input type="hidden" name="calculation_id" value="<?php echo esc_attr($calculation_id); ?>">
-                <?php wp_nonce_field('linktema_send_trip_info_' . $calculation_id); ?>
-                <p><label for="linktema-trip-info-subject"><strong>Subject</strong></label><br><input class="regular-text" id="linktema-trip-info-subject" name="trip_info_subject" value="<?php echo esc_attr($trip_info['subject']); ?>" required></p>
-                <p><label for="linktema-trip-info-body"><strong>Email text</strong></label><br><textarea class="large-text" rows="20" id="linktema-trip-info-body" name="trip_info_body" required><?php echo esc_textarea($trip_info['body']); ?></textarea></p>
-                <p class="submit"><button type="submit" class="button" name="trip_info_mode" value="save" onclick="this.form.dataset.tripInfoMode='save';">Save</button> <button type="submit" class="button button-primary" name="trip_info_mode" value="send" onclick="this.form.dataset.tripInfoMode='send';">Send to <?php echo esc_html($trip_info_recipient_count); ?> recipients</button> <button type="button" class="button" data-linktema-close-modal>Cancel</button></p>
+                <input type="hidden" id="linktema-cancellation-email-is-cancelled" name="cancellation_is_cancelled" value="<?php echo !empty($calculation->is_cancelled) ? '1' : '0'; ?>">
+                <input type="hidden" id="linktema-cancellation-email-reason" name="cancellation_reason" value="<?php echo esc_attr($calculation->cancellation_reason ?? ''); ?>">
+                <?php wp_nonce_field('linktema_send_cancellation_email_' . $calculation_id); ?>
+                <p><label for="linktema-cancellation-email-subject"><strong>Subject</strong></label><br><input class="regular-text" id="linktema-cancellation-email-subject" name="cancellation_email_subject" value="<?php echo esc_attr($cancellation_email['subject']); ?>" required></p>
+                <p><label for="linktema-cancellation-email-body"><strong>Email text</strong></label><br><textarea class="large-text" rows="20" id="linktema-cancellation-email-body" name="cancellation_email_body" required><?php echo esc_textarea($cancellation_email['body']); ?></textarea></p>
+                <p class="submit"><button type="submit" class="button" name="cancellation_email_mode" value="save" onclick="this.form.dataset.cancellationEmailMode='save';">Save</button> <button type="submit" class="button button-primary" name="cancellation_email_mode" value="send" onclick="this.form.dataset.cancellationEmailMode='send';">Send to <?php echo esc_html($cancellation_email_recipient_count); ?> recipients</button> <button type="button" class="button" data-linktema-close-modal>Cancel</button></p>
             </form>
         </div>
     </div>
@@ -179,13 +217,50 @@
                 if (!applyingSurcharge) surchargeIsManualInput.value = '1';
             });
         }
-        var modal = document.getElementById('linktema-trip-info-modal');
-        var open = document.getElementById('linktema-open-trip-info');
-        if (!modal || !open) return;
-        function closeModal() { modal.hidden = true; }
-        open.addEventListener('click', function () { modal.hidden = false; });
-        modal.querySelectorAll('[data-linktema-close-modal]').forEach(function (element) { element.addEventListener('click', closeModal); });
-        document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !modal.hidden) closeModal(); });
+        var cancelledCheckbox = document.getElementById('linktema-is-cancelled');
+        var cancellationReasonInput = document.getElementById('linktema-cancellation-reason');
+        var cancellationEmailButton = document.getElementById('linktema-open-cancellation-email');
+        var cancellationEmailIsCancelled = document.getElementById('linktema-cancellation-email-is-cancelled');
+        var cancellationEmailReason = document.getElementById('linktema-cancellation-email-reason');
+        function syncCancellationEmailState() {
+            var ready = !!(cancelledCheckbox && cancelledCheckbox.checked && cancellationReasonInput && cancellationReasonInput.value.trim());
+            if (cancellationEmailButton) {
+                cancellationEmailButton.hidden = !ready;
+                cancellationEmailButton.disabled = !ready || cancellationEmailButton.dataset.hasRecipients !== '1';
+            }
+            if (cancellationEmailIsCancelled) cancellationEmailIsCancelled.value = cancelledCheckbox && cancelledCheckbox.checked ? '1' : '0';
+            if (cancellationEmailReason) cancellationEmailReason.value = cancellationReasonInput ? cancellationReasonInput.value : '';
+        }
+        if (cancelledCheckbox) cancelledCheckbox.addEventListener('change', syncCancellationEmailState);
+        if (cancellationReasonInput) cancellationReasonInput.addEventListener('input', syncCancellationEmailState);
+        syncCancellationEmailState();
+
+        var tripInfoForm = document.querySelector('[data-trip-info-mode]');
+        var tripInfoSendButton = document.getElementById('linktema-send-trip-info');
+        function syncTripInfoRecipients() {
+            if (!tripInfoForm || !tripInfoSendButton) return;
+            var count = tripInfoForm.querySelectorAll('input[name="trip_info_recipients[]"]:checked').length;
+            tripInfoSendButton.textContent = 'Send to ' + count + ' recipients';
+            tripInfoSendButton.disabled = count === 0;
+        }
+        if (tripInfoForm) {
+            tripInfoForm.querySelectorAll('input[name="trip_info_recipients[]"]').forEach(function (checkbox) {
+                checkbox.addEventListener('change', syncTripInfoRecipients);
+            });
+            syncTripInfoRecipients();
+        }
+
+        function setupModal(modalId, buttonId, onOpen) {
+            var modal = document.getElementById(modalId);
+            var open = document.getElementById(buttonId);
+            if (!modal || !open) return;
+            function closeModal() { modal.hidden = true; }
+            open.addEventListener('click', function () { if (onOpen) onOpen(); modal.hidden = false; });
+            modal.querySelectorAll('[data-linktema-close-modal]').forEach(function (element) { element.addEventListener('click', closeModal); });
+            document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !modal.hidden) closeModal(); });
+        }
+        setupModal('linktema-trip-info-modal', 'linktema-open-trip-info');
+        setupModal('linktema-cancellation-email-modal', 'linktema-open-cancellation-email', syncCancellationEmailState);
     });
     </script>
 </div>
