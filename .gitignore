@@ -3,6 +3,7 @@
 !/.github/
 !/.github/workflows/
 !/.github/workflows/deploy-live.yml
+!/.github/workflows/php-lint.yml
 !/wp-content/
 /wp-content/*
 !/wp-content/themes/

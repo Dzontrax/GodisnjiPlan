@@ -1,0 +1,24 @@
+name: PHP syntax check
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'wp-content/themes/linktheme/**'
+      - 'wp-content/plugins/linktema-prijave/**'
+      - '.github/workflows/php-lint.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  php-lint:
+    name: Check PHP syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v6
+
+      - name: Lint theme and plugin PHP files
+        run: |
+          find wp-content/themes/linktheme wp-content/plugins/linktema-prijave -type f -name '*.php' -print0 | xargs -0 -n 1 php -l
