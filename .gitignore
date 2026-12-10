@@ -1,0 +1,12 @@
+/*
+!/.gitignore
+!/wp-content/
+/wp-content/*
+!/wp-content/themes/
+/wp-content/themes/*
+!/wp-content/themes/linktheme/
+!/wp-content/themes/linktheme/**
+!/wp-content/plugins/
+/wp-content/plugins/*
+!/wp-content/plugins/linktema-prijave/
+!/wp-content/plugins/linktema-prijave/**
