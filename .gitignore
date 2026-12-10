@@ -1,5 +1,8 @@
 /*
 !/.gitignore
+!/.github/
+!/.github/workflows/
+!/.github/workflows/deploy-live.yml
 !/wp-content/
 /wp-content/*
 !/wp-content/themes/

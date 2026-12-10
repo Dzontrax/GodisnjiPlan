@@ -1,0 +1,42 @@
+name: Deploy live WordPress code
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wp-content/themes/linktheme/**'
+      - 'wp-content/plugins/linktema-prijave/**'
+      - '.github/workflows/deploy-live.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Upload theme and plugin to live site
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./
+          server-dir: /htdocs/
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.github/**
+            **/.DS_Store
+            .gitignore
+            **/.ftp-deploy-sync-state.json
