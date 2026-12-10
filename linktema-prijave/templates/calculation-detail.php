@@ -1,0 +1,191 @@
+<?php defined('ABSPATH') || exit; ?>
+<div class="wrap linktema-calculation-detail">
+    <h1>Kalkulacija: <?php echo esc_html(get_the_title($calculation->post_id)); ?></h1>
+    <p><a href="<?php echo esc_url(admin_url('admin.php?page=linktema-calculations')); ?>">← Sve kalkulacije</a> &nbsp;|&nbsp; Akcija: <strong><?php echo esc_html(get_the_title($calculation->post_id)); ?></strong></p>
+    <p><strong>Još slobodnih mesta u kombiju:</strong> <?php echo esc_html(max(0, $van_passenger_seats - $van_passengers)); ?> <span class="description">(maksimalno <?php echo esc_html($van_passenger_seats); ?> učesnika + vodič)</span></p>
+    <?php if ($deposit_notice === 'sent') : ?><div class="notice notice-success is-dismissible"><p>Akontacija je poslata mejlom.</p></div><?php endif; ?>
+    <?php if ($deposit_notice === 'failed') : ?><div class="notice notice-error"><p>Mejl za akontaciju nije poslat.</p></div><?php endif; ?>
+    <?php if ($deposit_notice === 'missing-email') : ?><div class="notice notice-error"><p>Ovaj učesnik nema unet mejl.</p></div><?php endif; ?>
+    <?php if ($deposit_notice === 'missing-payment-settings') : ?><div class="notice notice-error"><p>Unesi akontaciju, primaoca i broj računa pre slanja.</p></div><?php endif; ?>
+    <?php if ($cancellation_notice === 'reason-required') : ?><div class="notice notice-error"><p>Za otkazanu akciju unesi razlog otkazivanja.</p></div><?php endif; ?>
+    <?php if ($trip_info_notice === 'saved') : ?><div class="notice notice-success is-dismissible"><p>Trip information text has been saved.</p></div><?php endif; ?>
+    <?php if ($trip_info_sent) : ?><div class="notice notice-success is-dismissible"><p>Info pred put je poslat na <?php echo esc_html($trip_info_sent); ?> <?php echo $trip_info_sent === 1 ? 'adresu' : 'adresa'; ?>.</p></div><?php endif; ?>
+    <?php if ($trip_info_failed) : ?><div class="notice notice-error"><p>Slanje nije uspelo za <?php echo esc_html($trip_info_failed); ?> <?php echo $trip_info_failed === 1 ? 'adresu' : 'adresa'; ?>.</p></div><?php endif; ?>
+
+    <form id="linktema-calculation-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" data-base-price="<?php echo esc_attr($base_price); ?>">
+        <input type="hidden" name="action" value="linktema_save_calculation">
+        <input type="hidden" name="calculation_id" value="<?php echo esc_attr($calculation_id); ?>">
+        <?php wp_nonce_field('linktema_save_calculation_' . $calculation_id); ?>
+
+        <div class="linktema-payment-details">
+            <div class="linktema-calculation-meta">
+                <p class="linktema-own-price-field">
+                    <strong>Osnovna cena bez prevoza:</strong> <?php echo esc_html($this->money_label($base_price)); ?> RSD
+                    <span class="linktema-help" tabindex="0" data-tooltip="Preuzima se iz polja „Cena bez prevoza” na akciji." aria-label="Pomoć">?</span>
+                </p>
+                <p class="linktema-own-price-field">
+                    <label for="linktema-deposit-amount"><strong>Akontacija (RSD)</strong></label>
+                    <span class="linktema-help" tabindex="0" data-tooltip="Ovaj iznos se šalje učesniku klikom na „Pošalji akontaciju”." aria-label="Pomoć">?</span><br>
+                    <input id="linktema-deposit-amount" name="deposit_amount" type="number" min="0" step="1" value="<?php echo esc_attr($deposit_amount ?: ''); ?>" placeholder="npr. 5000">
+                </p>
+                <p class="linktema-cancellation-field">
+                    <label><input type="checkbox" name="is_cancelled" value="1" <?php checked(!empty($calculation->is_cancelled)); ?>> <strong>Otkazano</strong></label>
+                </p>
+                <p class="linktema-cancellation-field">
+                    <label for="linktema-cancellation-reason"><strong>Razlog otkazivanja</strong></label>
+                    <span class="linktema-help" tabindex="0" data-tooltip="Obavezno ako je akcija otkazana." aria-label="Pomoć">?</span><br>
+                    <input id="linktema-cancellation-reason" name="cancellation_reason" type="text" value="<?php echo esc_attr($calculation->cancellation_reason ?? ''); ?>" placeholder="npr. vreme, nedovoljno prijava">
+                </p>
+            </div>
+            <details class="linktema-transport-costs" open>
+                <summary>Troškovi prevoza</summary>
+                <div class="linktema-transport-costs-fields">
+                    <p class="linktema-own-price-field">
+                        <label for="linktema-transport-surcharge"><strong>Doplata za prevoz (RSD)</strong></label>
+                        <span class="linktema-help" tabindex="0" data-tooltip="Automatski predlog: puna cena prevoza podeljena na 6. Po potrebi možeš ručno ispraviti vrednost. Dodaje se samo učesnicima sa opcijom „Naš prevoz”." aria-label="Pomoć">?</span><br>
+                        <input id="linktema-transport-surcharge" name="transport_surcharge" type="number" min="0" step="0.01" value="<?php echo esc_attr($transport_surcharge ?: ''); ?>">
+                        <input id="linktema-transport-surcharge-is-manual" name="transport_surcharge_is_manual" type="hidden" value="<?php echo !empty($calculation->transport_surcharge_is_manual) ? '1' : '0'; ?>">
+                    </p>
+                    <p class="linktema-own-price-field">
+                        <label for="linktema-estimated-distance"><strong>Kilometraža (km)</strong></label><br>
+                        <input id="linktema-estimated-distance" name="estimated_distance" type="number" min="0" step="0.1" value="<?php echo esc_attr((float) $calculation->estimated_distance ?: ''); ?>" placeholder="npr. 450"> km
+                    </p>
+                    <p class="linktema-own-price-field">
+                        <label for="linktema-toll-cost"><strong>Putarina (RSD)</strong></label><br>
+                        <input id="linktema-toll-cost" name="toll_cost" type="number" min="0" step="1" value="<?php echo esc_attr((float) $calculation->toll_cost ?: ''); ?>" placeholder="npr. 2500">
+                    </p>
+                </div>
+            <div class="description linktema-transport-cost-estimate" data-consumption="<?php echo esc_attr((float) $settings['van_consumption']); ?>" data-fuel-price="<?php echo esc_attr((float) $settings['fuel_price']); ?>" data-cost-per-km="<?php echo esc_attr((float) $settings['van_cost_per_km']); ?>">
+                <div><strong>Trošak prevoza:</strong> <span id="linktema-transport-cost-total"><?php echo esc_html($this->money_label($transport_cost_estimate)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Procenjena kilometraža iz ove kalkulacije × potrošnja i cena goriva iz Podešavanja → Prevoz, plus putarina iz ove kalkulacije." aria-label="Pomoć">?</span></div>
+                <div><strong>Puna cena:</strong> <span id="linktema-transport-full-price"><?php echo esc_html($this->money_label($full_transport_price)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Procenjena kilometraža iz ove kalkulacije × cena po kilometru iz Podešavanja → Prevoz." aria-label="Pomoć">?</span></div>
+                <div><strong>Razlika (profit):</strong> <span id="linktema-transport-profit"><?php echo esc_html($this->money_label($transport_profit)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Puna cena minus trošak prevoza." aria-label="Pomoć">?</span></div>
+            </div>
+            </details>
+            <?php if ($ips_qr['image']) : ?>
+                <div class="linktema-ips-qr"><img src="data:image/png;base64,<?php echo esc_attr($ips_qr['image']); ?>" alt="NBS IPS QR za akontaciju"></div>
+            <?php else : ?>
+                <div class="notice notice-error inline linktema-ips-error"><p><strong>NBS IPS QR nije kreiran:</strong> <?php echo esc_html($ips_qr['error'] ?: 'Nedostaje odgovor generatora.'); ?></p></div>
+            <?php endif; ?>
+        </div>
+
+        <div class="linktema-table-scroll">
+            <table class="widefat striped linktema-calculation-table">
+                <colgroup>
+                <?php if ($needs_height_weight) : ?>
+                    <col class="col-number"><col class="col-first-name"><col class="col-last-name"><col class="col-email"><col class="col-phone"><col class="col-height"><col class="col-weight"><col class="col-transport"><col class="col-price"><col class="col-paid"><col class="col-remaining"><col class="col-action">
+                <?php else : ?>
+                    <col class="col-number"><col class="col-first-name"><col class="col-last-name"><col class="col-email"><col class="col-phone"><col class="col-transport"><col class="col-price"><col class="col-paid"><col class="col-remaining"><col class="col-action">
+                <?php endif; ?>
+                </colgroup>
+                <thead><tr><th>#</th><th>Ime</th><th>Prezime</th><th>Email</th><th>Telefon</th><?php if ($needs_height_weight) : ?><th>Visina</th><th>Težina</th><?php endif; ?><th>Prevoz</th><th>Cena</th><th>Plaćeno</th><th>Ostalo</th><th></th></tr></thead>
+                <tbody>
+                <?php $number = 1; foreach ($registrations as $registration) : ?>
+                    <?php
+                    $prefix = 'linktema_registrations[' . (int) $registration->id . ']';
+                    $row_price = $base_price + ($registration->transport === 'nas_prevoz' ? $transport_surcharge : 0);
+                    $delete_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_delete_registration&id=' . (int) $registration->id . '&post_id=' . (int) $calculation->post_id . '&calculation_id=' . (int) $calculation_id), 'linktema_delete_registration_' . (int) $registration->id);
+                    $deposit_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_send_deposit&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_send_deposit_' . (int) $registration->id);
+                    ?>
+                    <tr>
+                        <td><?php echo esc_html($number++); ?></td>
+                        <td><input name="<?php echo esc_attr($prefix); ?>[first_name]" value="<?php echo esc_attr($registration->first_name); ?>"></td>
+                        <td><input name="<?php echo esc_attr($prefix); ?>[last_name]" value="<?php echo esc_attr($registration->last_name); ?>"></td>
+                        <td><input name="<?php echo esc_attr($prefix); ?>[email]" value="<?php echo esc_attr($registration->email); ?>"></td>
+                        <td><input name="<?php echo esc_attr($prefix); ?>[phone]" value="<?php echo esc_attr($registration->phone); ?>"></td>
+                        <?php if ($needs_height_weight) : ?><td><input name="<?php echo esc_attr($prefix); ?>[height]" value="<?php echo esc_attr($registration->height ?? ''); ?>" placeholder="cm"></td><td><input name="<?php echo esc_attr($prefix); ?>[weight]" value="<?php echo esc_attr($registration->weight ?? ''); ?>" placeholder="kg"></td><?php endif; ?>
+                        <td><select class="linktema-transport" name="<?php echo esc_attr($prefix); ?>[transport]"><option value="sopstveni_prevoz" <?php selected($registration->transport, 'sopstveni_prevoz'); ?>>Sopstveni</option><option value="nas_prevoz" <?php selected($registration->transport, 'nas_prevoz'); ?>>Naš</option></select></td>
+                        <td class="linktema-row-price"><?php echo esc_html($this->money_label($row_price)); ?> RSD</td>
+                        <td><input class="linktema-paid" name="<?php echo esc_attr($prefix); ?>[paid]" type="number" min="0" value="<?php echo esc_attr($registration->paid); ?>"></td>
+                        <td class="linktema-row-remaining"><?php echo esc_html($this->money_label($row_price - $registration->paid)); ?> RSD</td>
+                        <td class="linktema-row-actions"><?php if ($registration->email) : ?><?php if (!empty($registration->deposit_sent_at)) : ?><span class="linktema-deposit-sent" title="Akontacija poslata"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span></span><a class="linktema-send-deposit linktema-send-again" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju ponovo" title="Pošalji akontaciju ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a><?php else : ?><a class="linktema-send-deposit" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju" title="Pošalji akontaciju"><span class="dashicons dashicons-email-alt" aria-hidden="true"></span></a><?php endif; ?><?php endif; ?><a class="linktema-delete-row" href="<?php echo esc_url($delete_url); ?>" aria-label="Obriši učesnika" title="Obriši učesnika" onclick="return confirm('Obrisati ovog učesnika?');">×</a></td>
+                    </tr>
+                <?php endforeach; ?>
+                    <tr class="linktema-new-row"><td>+</td><td><input name="linktema_new_registration[first_name]" placeholder="Novo ime"></td><td><input name="linktema_new_registration[last_name]" placeholder="Novo prezime"></td><td><input name="linktema_new_registration[email]" placeholder="Email"></td><td><input name="linktema_new_registration[phone]" placeholder="Telefon"></td><?php if ($needs_height_weight) : ?><td><input name="linktema_new_registration[height]" placeholder="cm"></td><td><input name="linktema_new_registration[weight]" placeholder="kg"></td><?php endif; ?><td><select class="linktema-transport" name="linktema_new_registration[transport]"><option value="sopstveni_prevoz">Sopstveni</option><option value="nas_prevoz">Naš</option></select></td><td class="linktema-row-price"><?php echo esc_html($this->money_label($base_price)); ?> RSD</td><td><input class="linktema-paid" name="linktema_new_registration[paid]" type="number" min="0"></td><td class="linktema-row-remaining">—</td><td>Novi</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="linktema-calculation-summary" style="margin-left:<?php echo esc_attr($summary_offset); ?>;"><strong><span id="linktema-total-price"><?php echo esc_html($this->money_label($total_price)); ?> RSD</span></strong></div>
+        <p class="submit linktema-calculation-actions">
+            <span><button class="button button-primary" type="submit">Sačuvaj tabelu</button> <a class="button" href="<?php echo esc_url($export_url); ?>">Export to CSV</a></span>
+            <button type="button" id="linktema-open-trip-info" class="button button-primary" title="Primalaca sa mejlom: <?php echo esc_attr($trip_info_recipient_count); ?>"<?php disabled($trip_info_recipient_count === 0); ?>>Pošalji email info pred put</button>
+        </p>
+    </form>
+
+    <div id="linktema-trip-info-modal" class="linktema-modal" hidden>
+        <div class="linktema-modal-backdrop" data-linktema-close-modal></div>
+        <div class="linktema-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="linktema-trip-info-title">
+            <button type="button" class="linktema-modal-close" aria-label="Zatvori" data-linktema-close-modal>×</button>
+            <h2 id="linktema-trip-info-title">Trip information</h2>
+            <p>This email will be sent individually to <?php echo esc_html($trip_info_recipient_count); ?> recipients with an email address.</p>
+            <div class="linktema-trip-info-recipients">
+                <strong>Recipients</strong>
+                <?php if ($trip_info_recipients) : ?>
+                    <ul>
+                        <?php foreach ($trip_info_recipients as $recipient) : ?>
+                            <li><?php echo esc_html($recipient['name']); ?> — <a href="mailto:<?php echo esc_attr($recipient['email']); ?>"><?php echo esc_html($recipient['email']); ?></a></li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php else : ?>
+                    <p>No email addresses found in this calculation.</p>
+                <?php endif; ?>
+            </div>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" data-trip-info-mode="send" onsubmit="return this.dataset.tripInfoMode === 'save' || confirm('Send trip information to <?php echo esc_js($trip_info_recipient_count); ?> recipients?');">
+                <input type="hidden" name="action" value="linktema_send_trip_info">
+                <input type="hidden" name="calculation_id" value="<?php echo esc_attr($calculation_id); ?>">
+                <?php wp_nonce_field('linktema_send_trip_info_' . $calculation_id); ?>
+                <p><label for="linktema-trip-info-subject"><strong>Subject</strong></label><br><input class="regular-text" id="linktema-trip-info-subject" name="trip_info_subject" value="<?php echo esc_attr($trip_info['subject']); ?>" required></p>
+                <p><label for="linktema-trip-info-body"><strong>Email text</strong></label><br><textarea class="large-text" rows="20" id="linktema-trip-info-body" name="trip_info_body" required><?php echo esc_textarea($trip_info['body']); ?></textarea></p>
+                <p class="submit"><button type="submit" class="button" name="trip_info_mode" value="save" onclick="this.form.dataset.tripInfoMode='save';">Save</button> <button type="submit" class="button button-primary" name="trip_info_mode" value="send" onclick="this.form.dataset.tripInfoMode='send';">Send to <?php echo esc_html($trip_info_recipient_count); ?> recipients</button> <button type="button" class="button" data-linktema-close-modal>Cancel</button></p>
+            </form>
+        </div>
+    </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        var transportEstimate = document.querySelector('.linktema-transport-cost-estimate');
+        var distanceInput = document.getElementById('linktema-estimated-distance');
+        var tollInput = document.getElementById('linktema-toll-cost');
+            var surchargeInput = document.getElementById('linktema-transport-surcharge');
+            var surchargeIsManualInput = document.getElementById('linktema-transport-surcharge-is-manual');
+            var applyingSurcharge = false;
+        if (transportEstimate && distanceInput && tollInput) {
+            var consumption = parseFloat(transportEstimate.dataset.consumption) || 0;
+            var fuelPrice = parseFloat(transportEstimate.dataset.fuelPrice) || 0;
+            var costPerKm = parseFloat(transportEstimate.dataset.costPerKm) || 0;
+            var total = document.getElementById('linktema-transport-cost-total');
+            var fullPrice = document.getElementById('linktema-transport-full-price');
+            var profit = document.getElementById('linktema-transport-profit');
+            var number = function (value) { return (parseFloat(String(value).replace(',', '.')) || 0); };
+            var label = function (value) { return Math.round(value).toLocaleString('sr-RS') + ' RSD'; };
+            var updateTransportEstimate = function (resetSurcharge) {
+                var fuel = (number(distanceInput.value) / 100) * consumption * fuelPrice;
+                var distance = number(distanceInput.value) * costPerKm;
+                var toll = number(tollInput.value);
+                var transportCost = fuel + toll;
+                total.textContent = label(transportCost);
+                fullPrice.textContent = label(distance);
+                profit.textContent = label(distance - transportCost);
+                if (surchargeInput && (!surchargeIsManualInput || surchargeIsManualInput.value !== '1' || resetSurcharge)) {
+                    applyingSurcharge = true;
+                    surchargeInput.value = (distance / 6).toFixed(2);
+                    surchargeInput.dispatchEvent(new Event('input', { bubbles: true }));
+                    applyingSurcharge = false;
+                    if (surchargeIsManualInput) surchargeIsManualInput.value = '0';
+                }
+            };
+            distanceInput.addEventListener('input', function () { updateTransportEstimate(true); });
+            tollInput.addEventListener('input', function () { updateTransportEstimate(false); });
+            if (surchargeInput && surchargeIsManualInput) surchargeInput.addEventListener('input', function () {
+                if (!applyingSurcharge) surchargeIsManualInput.value = '1';
+            });
+        }
+        var modal = document.getElementById('linktema-trip-info-modal');
+        var open = document.getElementById('linktema-open-trip-info');
+        if (!modal || !open) return;
+        function closeModal() { modal.hidden = true; }
+        open.addEventListener('click', function () { modal.hidden = false; });
+        modal.querySelectorAll('[data-linktema-close-modal]').forEach(function (element) { element.addEventListener('click', closeModal); });
+        document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !modal.hidden) closeModal(); });
+    });
+    </script>
+</div>

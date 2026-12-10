@@ -1,0 +1,823 @@
+<?php
+defined('ABSPATH') || exit;
+
+final class LinkTema_Prijave_Admin {
+    private $plugin_file;
+
+    public function __construct($plugin_file) {
+        $this->plugin_file = $plugin_file;
+        add_action('admin_menu', [$this, 'register_menu']);
+        add_action('admin_enqueue_scripts', [$this, 'enqueue_assets']);
+        add_action('admin_post_linktema_save_calculation', [$this, 'save_calculation']);
+        add_action('admin_post_linktema_delete_calculation', [$this, 'delete_calculation']);
+        add_action('admin_post_linktema_bulk_delete_calculations', [$this, 'bulk_delete_calculations']);
+        add_action('admin_post_linktema_delete_registration', [$this, 'delete_registration']);
+        add_action('admin_post_linktema_send_deposit', [$this, 'send_deposit']);
+        add_action('admin_post_linktema_send_trip_info', [$this, 'send_trip_info']);
+        add_action('admin_post_linktema_export_calculation', [$this, 'export_calculation']);
+        add_action('admin_post_linktema_export_all_emails', [$this, 'export_all_emails']);
+        add_action('admin_post_linktema_export_year_emails', [$this, 'export_year_emails']);
+        add_action('admin_post_linktema_save_email_settings', [$this, 'save_email_settings']);
+        add_action('admin_post_linktema_send_test_email', [$this, 'send_test_email']);
+        add_action('save_post_post', [$this, 'ensure_calculation_for_post'], 30, 2);
+        add_action('before_delete_post', [$this, 'delete_calculation_for_post']);
+    }
+
+    public function register_menu() {
+        add_menu_page('Kalkulacije', 'Kalkulacije', 'edit_posts', 'linktema-calculations', [$this, 'render_page'], 'dashicons-clipboard', 25);
+        add_submenu_page('linktema-calculations', 'Podešavanja prijava', 'Podešavanja', 'edit_posts', 'linktema-prijave-settings', [$this, 'render_settings_page']);
+    }
+
+    public function enqueue_assets($hook) {
+        if (!in_array($hook, ['toplevel_page_linktema-calculations', 'kalkulacije_page_linktema-prijave-settings'], true)) return;
+        $url = plugin_dir_url($this->plugin_file);
+        wp_enqueue_style('linktema-prijave-admin', $url . 'assets/admin.css', [], LinkTema_Prijave_Database::VERSION);
+        wp_enqueue_script('linktema-prijave-admin', $url . 'assets/admin.js', [], LinkTema_Prijave_Database::VERSION, true);
+    }
+
+    public function render_settings_page() {
+        if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za pristup ovoj stranici.');
+        $settings = $this->email_settings();
+        $notice = sanitize_key($_GET['linktema_notice'] ?? '');
+        $settings_tab = sanitize_key($_GET['linktema_settings_tab'] ?? '') === 'transport' ? 'transport' : 'email';
+        require dirname(__DIR__) . '/templates/settings.php';
+    }
+
+    public function save_email_settings() {
+        if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_save_email_settings');
+        $input = wp_unslash($_POST['linktema_email_settings'] ?? []);
+        $settings_tab = sanitize_key($_POST['linktema_settings_tab'] ?? '') === 'transport' ? 'transport' : 'email';
+        $settings = [
+            'notification_email' => sanitize_email($input['notification_email'] ?? ''),
+            'recipient_name' => sanitize_text_field($input['recipient_name'] ?? ''),
+            'account_number' => sanitize_text_field($input['account_number'] ?? ''),
+            'exchange_rate' => $this->money_value($input['exchange_rate'] ?? '') ?: 118,
+            'deposit_amount' => $this->money_value($input['deposit_amount'] ?? ''),
+            'payment_code' => preg_replace('/\D/', '', (string) ($input['payment_code'] ?? '289')),
+            'sender_name' => sanitize_text_field($input['sender_name'] ?? 'Prijava sa sajta'),
+            'confirmation_text' => sanitize_textarea_field($input['confirmation_text'] ?? ''),
+            'contact_phone' => sanitize_text_field($input['contact_phone'] ?? ''),
+            'van_passenger_seats' => min(50, max(1, absint($input['van_passenger_seats'] ?? 7))),
+            'van_consumption' => $this->money_value($input['van_consumption'] ?? ''),
+            'fuel_price' => $this->money_value($input['fuel_price'] ?? ''),
+            'van_cost_per_km' => $this->money_value($input['van_cost_per_km'] ?? ''),
+        ];
+        update_option('linktema_prijave_email_settings', $settings);
+        wp_safe_redirect(add_query_arg([
+            'page' => 'linktema-prijave-settings',
+            'linktema_notice' => 'saved',
+            'linktema_settings_tab' => $settings_tab,
+        ], admin_url('admin.php')));
+        exit;
+    }
+
+    public function send_test_email() {
+        if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_send_test_email');
+        $settings = $this->email_settings();
+        $to = $settings['notification_email'];
+        if (!$to) {
+            wp_safe_redirect(admin_url('admin.php?page=linktema-prijave-settings&linktema_notice=missing-email'));
+            exit;
+        }
+        $host = wp_parse_url(home_url(), PHP_URL_HOST);
+        $from = 'noreply@' . preg_replace('/^www\./', '', (string) $host);
+        $headers = ['From: ' . $settings['sender_name'] . ' <' . $from . '>'];
+        $sent = wp_mail($to, 'Test mejl — LinkTema prijava', "Ovo je probni mejl iz LinkTema Prijave plugina.\n\nAko ga vidiš, WordPress je uspešno predao mejl serveru.", $headers);
+        wp_safe_redirect(admin_url('admin.php?page=linktema-prijave-settings&linktema_notice=' . ($sent ? 'test-sent' : 'test-failed')));
+        exit;
+    }
+
+    public function ensure_calculation_for_post($post_id, $post) {
+        if (wp_is_post_revision($post_id) || (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) || in_array($post->post_status, ['auto-draft', 'trash'], true)) return;
+        if (get_post_meta($post_id, '_linktema_calculation_deleted', true)) return;
+        global $wpdb;
+        $table = LinkTema_Prijave_Database::calculations_table();
+        if ($wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE post_id = %d LIMIT 1", $post_id))) return;
+        $wpdb->insert($table, [
+            'post_id' => $post_id,
+            'title' => $post->post_title ?: 'Nova akcija',
+            'action_date' => $this->action_date_for_post($post_id),
+            'created_at' => current_time('mysql'),
+            'created_by' => get_current_user_id(),
+        ], ['%d', '%s', '%s', '%s', '%d']);
+    }
+
+    public function delete_calculation_for_post($post_id) {
+        if (get_post_type($post_id) !== 'post') return;
+        global $wpdb;
+        $wpdb->delete(LinkTema_Prijave_Database::registrations_table(), ['post_id' => $post_id], ['%d']);
+        $wpdb->delete(LinkTema_Prijave_Database::calculations_table(), ['post_id' => $post_id], ['%d']);
+    }
+
+    private function sync_calculations_with_posts() {
+        global $wpdb;
+        $table = LinkTema_Prijave_Database::calculations_table();
+        $posts = get_posts([
+            'post_type' => 'post',
+            'post_status' => ['publish', 'future', 'draft', 'pending', 'private', 'archived'],
+            'posts_per_page' => -1,
+            'orderby' => 'ID',
+            'order' => 'ASC',
+        ]);
+
+        foreach ($posts as $post) {
+            if (get_post_meta($post->ID, '_linktema_calculation_deleted', true)) continue;
+            $calculation_id = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE post_id = %d LIMIT 1", $post->ID));
+            if (!$calculation_id) {
+                $wpdb->insert($table, [
+                    'post_id' => $post->ID,
+                    'title' => $post->post_title ?: 'Nova akcija',
+                    'action_date' => $this->action_date_for_post($post->ID),
+                    'created_at' => current_time('mysql'),
+                    'created_by' => get_current_user_id(),
+                ], ['%d', '%s', '%s', '%s', '%d']);
+            } else {
+                $wpdb->update($table, [
+                    'title' => $post->post_title ?: 'Nova akcija',
+                    'action_date' => $this->action_date_for_post($post->ID),
+                ], ['id' => $calculation_id], ['%s', '%s'], ['%d']);
+            }
+        }
+    }
+
+    private function action_date_for_post($post_id) {
+        $values = [];
+        if (function_exists('get_field')) $values[] = get_field('hero_date', $post_id, false);
+        $values[] = get_post_meta($post_id, 'hero_date', true);
+
+        $months = [
+            'januar' => 1, 'januara' => 1, 'jan' => 1, 'jan.' => 1,
+            'februar' => 2, 'februara' => 2, 'feb' => 2, 'feb.' => 2,
+            'mart' => 3, 'marta' => 3, 'mar' => 3, 'mar.' => 3,
+            'april' => 4, 'aprila' => 4, 'apr' => 4, 'apr.' => 4,
+            'maj' => 5, 'maja' => 5,
+            'jun' => 6, 'juna' => 6,
+            'jul' => 7, 'jula' => 7,
+            'avgust' => 8, 'avgusta' => 8, 'avg' => 8, 'avg.' => 8,
+            'septembar' => 9, 'septembra' => 9, 'sep' => 9, 'sep.' => 9,
+            'oktobar' => 10, 'oktobra' => 10, 'okt' => 10, 'okt.' => 10,
+            'novembar' => 11, 'novembra' => 11, 'nov' => 11, 'nov.' => 11,
+            'decembar' => 12, 'decembra' => 12, 'dec' => 12, 'dec.' => 12,
+            'january' => 1, 'february' => 2, 'march' => 3, 'april' => 4,
+            'may' => 5, 'june' => 6, 'july' => 7, 'august' => 8,
+            'september' => 9, 'october' => 10, 'november' => 11, 'december' => 12,
+        ];
+
+        foreach ($values as $value) {
+            if (!is_scalar($value)) continue;
+            $value = trim((string) $value);
+            if ($value === '') continue;
+            if (ctype_digit($value) && strlen($value) === 10) {
+                $timestamp = (int) $value;
+                if ($timestamp > 0) return wp_date('Y-m-d', $timestamp);
+            }
+            if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $value, $matches)) {
+                if (checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) return $matches[1] . '-' . $matches[2] . '-' . $matches[3];
+            }
+            if (preg_match('/(?:^|\D)(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})(?:\D|$)/', $value, $matches)) {
+                if (checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) return sprintf('%04d-%02d-%02d', $matches[1], $matches[2], $matches[3]);
+            }
+            if (preg_match('/(?:^|\D)(\d{1,2})(?:\s*[-–—]\s*\d{1,2})?[.\/-](\d{1,2})[.\/-](\d{4})(?:\D|$)/', $value, $matches)) {
+                if (checkdate((int) $matches[2], (int) $matches[1], (int) $matches[3])) return sprintf('%04d-%02d-%02d', $matches[3], $matches[2], $matches[1]);
+            }
+            if (preg_match('/(\d{1,2})\.?(?:\s*[-–—]\s*\d{1,2}\.)?\s+([[:alpha:]čćžšđ.]+)\s+(\d{4})\.?/iu', $value, $matches)) {
+                $month_name = function_exists('mb_strtolower') ? mb_strtolower($matches[2], 'UTF-8') : strtolower($matches[2]);
+                $month = $months[$month_name] ?? 0;
+                if ($month && checkdate($month, (int) $matches[1], (int) $matches[3])) return sprintf('%04d-%02d-%02d', $matches[3], $month, $matches[1]);
+            }
+            if (preg_match('/([[:alpha:]čćžšđ.]+)\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+(\d{4})/iu', $value, $matches)) {
+                $month_name = function_exists('mb_strtolower') ? mb_strtolower($matches[1], 'UTF-8') : strtolower($matches[1]);
+                $month = $months[$month_name] ?? 0;
+                if ($month && checkdate($month, (int) $matches[2], (int) $matches[3])) return sprintf('%04d-%02d-%02d', $matches[3], $month, $matches[2]);
+            }
+            if (preg_match('/(?:^|\D)(\d{1,2})(?:\s*[-–—]\s*\d{1,2})?[.\/-](\d{1,2})(?:\.|$)/', $value, $matches)) {
+                $year = (int) current_time('Y');
+                if ($year && checkdate((int) $matches[2], (int) $matches[1], $year)) return sprintf('%04d-%02d-%02d', $year, $matches[2], $matches[1]);
+            }
+            if (preg_match('/(\d{1,2})\.?(?:\s*[-–—]\s*\d{1,2}\.)?\s+([[:alpha:]čćžšđ.]+)(?:\.|$)/iu', $value, $matches)) {
+                $month_name = function_exists('mb_strtolower') ? mb_strtolower($matches[2], 'UTF-8') : strtolower($matches[2]);
+                $month = $months[$month_name] ?? 0;
+                $year = (int) current_time('Y');
+                if ($month && $year && checkdate($month, (int) $matches[1], $year)) return sprintf('%04d-%02d-%02d', $year, $month, $matches[1]);
+            }
+        }
+
+        return null;
+    }
+
+    public function render_page() {
+        if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za pristup ovoj stranici.');
+        $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if ($calculation_id) {
+            $this->render_detail($calculation_id);
+            return;
+        }
+        $this->sync_calculations_with_posts();
+        global $wpdb;
+        $table = LinkTema_Prijave_Database::calculations_table();
+        $search = sanitize_text_field(wp_unslash($_GET['s'] ?? ''));
+        $list_notice = sanitize_key($_GET['linktema_notice'] ?? '');
+        $active_tab = sanitize_key($_GET['linktema_tab'] ?? '') === 'past' ? 'past' : 'current';
+        $years = array_map('intval', $wpdb->get_col("SELECT DISTINCT YEAR(action_date) FROM {$table} WHERE action_date IS NOT NULL ORDER BY action_date DESC"));
+        $selected_year = absint($_GET['linktema_year'] ?? 0);
+        if ($selected_year && !in_array($selected_year, $years, true)) $selected_year = 0;
+        $query = "SELECT calculations.* FROM {$table} AS calculations INNER JOIN {$wpdb->posts} AS posts ON posts.ID = calculations.post_id WHERE posts.post_status NOT IN ('trash', 'auto-draft')";
+        $active_query = $query . " AND posts.post_status <> 'archived'";
+        $archive_query = $query . " AND posts.post_status = 'archived'";
+        if ($selected_year) {
+            $year_condition = ' AND YEAR(calculations.action_date) = ' . $selected_year;
+            $active_query .= $year_condition;
+            $archive_query .= $year_condition;
+        }
+        if ($search === '') {
+            $calculations = $wpdb->get_results($active_query . ' ORDER BY calculations.created_at DESC, calculations.id DESC');
+            $past_calculations = $wpdb->get_results($archive_query . ' ORDER BY calculations.created_at DESC, calculations.id DESC');
+        } else {
+            $like = '%' . $wpdb->esc_like($search) . '%';
+            $calculations = $wpdb->get_results($wpdb->prepare($active_query . ' AND calculations.title LIKE %s ORDER BY calculations.created_at DESC, calculations.id DESC', $like));
+            $past_calculations = $wpdb->get_results($wpdb->prepare($archive_query . ' AND calculations.title LIKE %s ORDER BY calculations.created_at DESC, calculations.id DESC', $like));
+        }
+        $participant_counts = [];
+        foreach ($wpdb->get_results('SELECT calculation_id, COUNT(*) AS total FROM ' . LinkTema_Prijave_Database::registrations_table() . ' GROUP BY calculation_id') as $count) $participant_counts[(int) $count->calculation_id] = (int) $count->total;
+        $year_registrations = $this->email_export_registrations($selected_year ?: null);
+        $year_stats = [
+            'registrations' => $this->registration_count_for_year($selected_year ?: null),
+            'unique_participants' => count($year_registrations),
+        ];
+        $all_emails_export_url = wp_nonce_url(
+            admin_url('admin-post.php?action=linktema_export_all_emails'),
+            'linktema_export_all_emails'
+        );
+        $year_emails_export_url = $selected_year ? wp_nonce_url(
+            admin_url('admin-post.php?action=linktema_export_year_emails&year=' . $selected_year),
+            'linktema_export_year_emails_' . $selected_year
+        ) : '';
+        require dirname(__DIR__) . '/templates/calculations-list.php';
+    }
+
+    private function render_detail($calculation_id) {
+        global $wpdb;
+        $calculation = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . LinkTema_Prijave_Database::calculations_table() . ' WHERE id = %d', $calculation_id));
+        if (!$calculation) wp_die('Kalkulacija ne postoji.');
+        $calculation->is_cancelled = !empty($calculation->is_cancelled) || get_post_meta($calculation->post_id, '_linktema_is_cancelled', true) === '1';
+        if (empty($calculation->cancellation_reason)) {
+            $calculation->cancellation_reason = (string) get_post_meta($calculation->post_id, '_linktema_cancellation_reason', true);
+        }
+        $registrations = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . LinkTema_Prijave_Database::registrations_table() . ' WHERE calculation_id = %d ORDER BY created_at ASC, id ASC', $calculation_id));
+        $base_price = $this->action_price_rsd($calculation->post_id);
+        $transport_surcharge = (float) $calculation->transport_surcharge;
+        $settings = $this->email_settings();
+        $deposit_amount = (float) $calculation->deposit_amount ?: (float) $settings['deposit_amount'];
+        $deposit_notice = sanitize_key($_GET['deposit_notice'] ?? '');
+        $cancellation_notice = sanitize_key($_GET['cancellation_notice'] ?? '');
+        $trip_info_sent = absint($_GET['trip_info_sent'] ?? 0);
+        $trip_info_failed = absint($_GET['trip_info_failed'] ?? 0);
+        $trip_info_notice = sanitize_key($_GET['trip_info_notice'] ?? '');
+        $trip_info_defaults = $this->trip_info_defaults($calculation->post_id);
+        $trip_info = [
+            'subject' => !empty($calculation->trip_info_subject) ? $calculation->trip_info_subject : $trip_info_defaults['subject'],
+            'body' => !empty($calculation->trip_info_body) ? $calculation->trip_info_body : $trip_info_defaults['body'],
+        ];
+        $trip_info_recipients = [];
+        foreach ($registrations as $registration) {
+            $email = sanitize_email($registration->email);
+            $email_key = strtolower($email);
+            if ($email && empty($trip_info_recipients[$email_key])) {
+                $name = trim($registration->first_name . ' ' . $registration->last_name);
+                $trip_info_recipients[$email_key] = [
+                    'name' => $name ?: 'Participant',
+                    'email' => $email,
+                ];
+            }
+        }
+        $trip_info_recipient_count = count($trip_info_recipients);
+        $ips_qr = $this->ips_qr_for_calculation($calculation, $deposit_amount, $settings);
+        $needs_height_weight = $this->requires_height_weight($calculation->post_id);
+        $summary_offset = $needs_height_weight ? '63%' : '57%';
+        $total_price = 0;
+        $van_passengers = 0;
+        $van_passenger_seats = max(1, absint($settings['van_passenger_seats']));
+        $fuel_cost = ((float) $calculation->estimated_distance / 100) * (float) $settings['van_consumption'] * (float) $settings['fuel_price'];
+        $transport_cost_estimate = $fuel_cost + (float) $calculation->toll_cost;
+        $full_transport_price = (float) $calculation->estimated_distance * (float) $settings['van_cost_per_km'];
+        $transport_profit = $full_transport_price - $transport_cost_estimate;
+        $calculated_transport_surcharge = round($full_transport_price / 6, 2);
+        if (empty($calculation->transport_surcharge_is_manual)) $transport_surcharge = $calculated_transport_surcharge;
+        foreach ($registrations as $registration) {
+            $total_price += $base_price + ($registration->transport === 'nas_prevoz' ? $transport_surcharge : 0);
+            $van_passengers += $registration->transport === 'nas_prevoz' ? 1 : 0;
+        }
+        $export_url = wp_nonce_url(
+            admin_url('admin-post.php?action=linktema_export_calculation&calculation_id=' . $calculation_id),
+            'linktema_export_calculation_' . $calculation_id
+        );
+        require dirname(__DIR__) . '/templates/calculation-detail.php';
+    }
+
+    public function save_calculation() {
+        $calculation_id = absint($_POST['calculation_id'] ?? 0);
+        if (!$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_save_calculation_' . $calculation_id);
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT post_id FROM {$calculations} WHERE id = %d", $calculation_id));
+        if (!$calculation) wp_die('Kalkulacija ne postoji.');
+        $is_cancelled = !empty($_POST['is_cancelled']) ? 1 : 0;
+        $cancellation_reason = sanitize_textarea_field(wp_unslash($_POST['cancellation_reason'] ?? ''));
+        if ($is_cancelled && $cancellation_reason === '') {
+            wp_safe_redirect(add_query_arg(['page' => 'linktema-calculations', 'calculation_id' => $calculation_id, 'cancellation_notice' => 'reason-required'], admin_url('admin.php')));
+            exit;
+        }
+        $estimated_distance = $this->money_value($_POST['estimated_distance'] ?? '');
+        $transport_surcharge_is_manual = !empty($_POST['transport_surcharge_is_manual']) ? 1 : 0;
+        $wpdb->update($calculations, [
+            'transport_surcharge' => $this->money_value($_POST['transport_surcharge'] ?? ''),
+            'transport_surcharge_is_manual' => $transport_surcharge_is_manual,
+            'estimated_distance' => $estimated_distance,
+            'toll_cost' => $this->money_value($_POST['toll_cost'] ?? ''),
+            'deposit_amount' => $this->money_value($_POST['deposit_amount'] ?? ''),
+            'is_cancelled' => $is_cancelled,
+            'cancellation_reason' => $is_cancelled ? $cancellation_reason : '',
+        ], ['id' => $calculation_id], ['%f', '%d', '%f', '%f', '%f', '%d', '%s'], ['%d']);
+        update_post_meta((int) $calculation->post_id, '_linktema_is_cancelled', $is_cancelled ? '1' : '0');
+        update_post_meta((int) $calculation->post_id, '_linktema_cancellation_reason', $is_cancelled ? $cancellation_reason : '');
+        $rows = isset($_POST['linktema_registrations']) && is_array($_POST['linktema_registrations']) ? wp_unslash($_POST['linktema_registrations']) : [];
+        foreach ($rows as $id => $row) {
+            $data = $this->registration_data($row);
+            if ($data) $wpdb->update($registrations, $data, ['id' => absint($id), 'calculation_id' => $calculation_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f'], ['%d', '%d']);
+        }
+        $new = $this->registration_data(wp_unslash($_POST['linktema_new_registration'] ?? []));
+        if ($new) $wpdb->insert($registrations, array_merge($new, ['post_id' => (int) $calculation->post_id, 'calculation_id' => $calculation_id, 'created_at' => current_time('mysql'), 'created_by' => get_current_user_id()]), ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%s', '%d']);
+        wp_safe_redirect(add_query_arg(['page' => 'linktema-calculations', 'calculation_id' => $calculation_id], admin_url('admin.php')));
+        exit;
+    }
+
+    public function delete_registration() {
+        $id = absint($_GET['id'] ?? 0); $post_id = absint($_GET['post_id'] ?? 0); $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if (!$id || !$post_id || !current_user_can('edit_post', $post_id)) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_delete_registration_' . $id);
+        global $wpdb;
+        $wpdb->delete(LinkTema_Prijave_Database::registrations_table(), ['id' => $id, 'post_id' => $post_id, 'calculation_id' => $calculation_id], ['%d', '%d', '%d']);
+        wp_safe_redirect(add_query_arg(['page' => 'linktema-calculations', 'calculation_id' => $calculation_id], admin_url('admin.php')));
+        exit;
+    }
+
+    public function delete_calculation() {
+        $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if (!$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_delete_calculation_' . $calculation_id);
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT post_id FROM {$calculations} WHERE id = %d", $calculation_id));
+        if (!$calculation || !current_user_can('edit_post', (int) $calculation->post_id)) wp_die('Kalkulacija ne postoji ili nemate dozvolu.');
+        $wpdb->delete(LinkTema_Prijave_Database::registrations_table(), ['calculation_id' => $calculation_id], ['%d']);
+        $wpdb->delete($calculations, ['id' => $calculation_id], ['%d']);
+        update_post_meta((int) $calculation->post_id, '_linktema_calculation_deleted', '1');
+        delete_post_meta((int) $calculation->post_id, '_linktema_is_cancelled');
+        delete_post_meta((int) $calculation->post_id, '_linktema_cancellation_reason');
+        wp_safe_redirect(admin_url('admin.php?page=linktema-calculations&linktema_notice=calculation-deleted'));
+        exit;
+    }
+
+    public function bulk_delete_calculations() {
+        if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_bulk_delete_calculations');
+
+        $bulk_action = sanitize_key($_POST['bulk_action_top'] ?? '');
+        if ($bulk_action === '') $bulk_action = sanitize_key($_POST['bulk_action_bottom'] ?? '');
+        if ($bulk_action !== 'trash') {
+            wp_safe_redirect(admin_url('admin.php?page=linktema-calculations&linktema_tab=past&linktema_notice=no-bulk-action'));
+            exit;
+        }
+
+        $ids = isset($_POST['calculation_ids']) && is_array($_POST['calculation_ids']) ? array_filter(array_map('absint', $_POST['calculation_ids'])) : [];
+        if (empty($ids)) {
+            wp_safe_redirect(admin_url('admin.php?page=linktema-calculations&linktema_tab=past&linktema_notice=no-calculations-selected'));
+            exit;
+        }
+
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $deleted = 0;
+
+        foreach ($ids as $calculation_id) {
+            $calculation = $wpdb->get_row($wpdb->prepare("SELECT id, post_id FROM {$calculations} WHERE id = %d", $calculation_id));
+            if (!$calculation || !current_user_can('delete_post', (int) $calculation->post_id)) continue;
+
+            // Brisanje iz ovog ekrana uklanja celu akciju: post, kalkulaciju i učesnike.
+            $wpdb->delete($registrations, ['calculation_id' => (int) $calculation->id], ['%d']);
+            $wpdb->delete($calculations, ['id' => (int) $calculation->id], ['%d']);
+            wp_trash_post((int) $calculation->post_id);
+            $deleted++;
+        }
+
+        wp_safe_redirect(admin_url('admin.php?page=linktema-calculations&linktema_tab=past&linktema_notice=' . ($deleted ? 'calculations-deleted' : 'no-calculations-selected')));
+        exit;
+    }
+
+    public function send_deposit() {
+        $registration_id = absint($_GET['registration_id'] ?? 0);
+        $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if (!$registration_id || !$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_send_deposit_' . $registration_id);
+
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $calculation_id));
+        $registration = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$registrations} WHERE id = %d AND calculation_id = %d", $registration_id, $calculation_id));
+        if (!$calculation || !$registration) wp_die('Učesnik ili kalkulacija ne postoje.');
+        if (!current_user_can('edit_post', $calculation->post_id)) wp_die('Nemate dozvolu za ovu radnju.');
+        if (!$registration->email) {
+            $this->redirect_to_calculation($calculation_id, 'missing-email');
+        }
+
+        $settings = $this->email_settings();
+        $amount = (float) $calculation->deposit_amount ?: (float) $settings['deposit_amount'];
+        if (!$amount || !$settings['recipient_name'] || !$settings['account_number']) {
+            $this->redirect_to_calculation($calculation_id, 'missing-payment-settings');
+        }
+        $reference = 'LT-' . $calculation_id . '-' . $registration_id;
+        //$name = trim($registration->first_name . ' ' . $registration->last_name); 
+        $body = "Zdravo" . ($registration->first_name ? ' ' . trim($registration->first_name) : '') . ",\n\n";
+        $body .= $settings['confirmation_text'] . "\n\n";
+        $body .= "Akontacija za akciju: " . get_the_title($calculation->post_id) . "\n";
+        $body .= "Iznos akontacije: " . $this->money_label($amount) . " RSD\n";
+        $body .= "Primalac: " . $settings['recipient_name'] . "\n";
+        $body .= "Broj tekućeg računa: " . $settings['account_number'] . "\n";
+        $body .= "Svrha uplate: " . $reference . "\n";
+        if ($settings['contact_phone']) $body .= "\nKontakt telefon: " . $settings['contact_phone'];
+        $qr = $this->ips_qr_for_calculation($calculation, $amount, $settings);
+        $qr_url = $qr['image'] ? $this->store_ips_qr_image($qr['image'], $calculation_id, $amount) : '';
+        $html_body = nl2br(esc_html($body));
+        if ($qr_url) {
+            $html_body .= '<p><img src="' . esc_url($qr_url) . '" width="180" height="180" alt="NBS IPS QR za akontaciju"><br><strong>NBS IPS QR</strong></p>';
+        }
+        $headers = ['Content-Type: text/html; charset=UTF-8'];
+        if ($settings['notification_email']) $headers[] = 'Reply-To: ' . $settings['notification_email'];
+        $sent = wp_mail($registration->email, 'Akontacija — ' . get_the_title($calculation->post_id), $html_body, $headers);
+        if ($sent) $wpdb->update($registrations, ['deposit_sent_at' => current_time('mysql')], ['id' => $registration_id], ['%s'], ['%d']);
+        $this->redirect_to_calculation($calculation_id, $sent ? 'sent' : 'failed');
+    }
+
+    public function send_trip_info() {
+        $calculation_id = absint($_POST['calculation_id'] ?? 0);
+        if (!$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_send_trip_info_' . $calculation_id);
+
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $calculation_id));
+        if (!$calculation || !current_user_can('edit_post', (int) $calculation->post_id)) wp_die('Kalkulacija ne postoji ili nemate dozvolu.');
+
+        $mode = sanitize_key($_POST['trip_info_mode'] ?? 'send');
+        $subject = sanitize_text_field(wp_unslash($_POST['trip_info_subject'] ?? ''));
+        $body = sanitize_textarea_field(wp_unslash($_POST['trip_info_body'] ?? ''));
+        if ($subject === '' || $body === '') wp_die('Unesi naslov i tekst mejla.');
+
+        $wpdb->update($calculations, [
+            'trip_info_subject' => $subject,
+            'trip_info_body' => $body,
+        ], ['id' => $calculation_id], ['%s', '%s'], ['%d']);
+
+        if ($mode === 'save') {
+            wp_safe_redirect(add_query_arg([
+                'page' => 'linktema-calculations',
+                'calculation_id' => $calculation_id,
+                'trip_info_notice' => 'saved',
+            ], admin_url('admin.php')));
+            exit;
+        }
+
+        $emails = [];
+        foreach ($wpdb->get_col($wpdb->prepare("SELECT email FROM {$registrations} WHERE calculation_id = %d AND email <> ''", $calculation_id)) as $email) {
+            $email = sanitize_email($email);
+            if ($email) $emails[strtolower($email)] = $email;
+        }
+
+        $settings = $this->email_settings();
+        $headers = ['Content-Type: text/html; charset=UTF-8'];
+        if ($settings['notification_email']) $headers[] = 'Reply-To: ' . $settings['notification_email'];
+        $html_body = wpautop(make_clickable(esc_html($body)));
+        $sent = 0;
+        $failed = 0;
+        foreach ($emails as $email) {
+            if (wp_mail($email, $subject, $html_body, $headers)) $sent++;
+            else $failed++;
+        }
+
+        wp_safe_redirect(add_query_arg([
+            'page' => 'linktema-calculations',
+            'calculation_id' => $calculation_id,
+            'trip_info_sent' => $sent,
+            'trip_info_failed' => $failed,
+        ], admin_url('admin.php')));
+        exit;
+    }
+
+    private function trip_info_defaults($post_id) {
+        $title = html_entity_decode(wp_strip_all_tags(get_the_title($post_id)), ENT_QUOTES, get_bloginfo('charset'));
+        $date = function_exists('get_field') ? (string) get_field('hero_date', $post_id) : '';
+        if ($date === '') $date = (string) get_post_meta($post_id, 'hero_date', true);
+        $equipment = function_exists('get_field') ? get_field('equipement', $post_id, false) : null;
+        if ($equipment === null || $equipment === false || $equipment === '') {
+            $equipment = get_post_meta($post_id, 'equipement', true);
+        }
+        // ACF repeater/group može čuvati tekst u ključevima poput equipment_0_text.
+        if ($equipment === '' || $equipment === false || $equipment === null || is_numeric($equipment)) {
+            $equipment_parts = [];
+            foreach (get_post_meta($post_id) as $meta_key => $meta_values) {
+                if (strpos($meta_key, '_') === 0 || stripos($meta_key, 'equipement') === false) continue;
+                foreach ((array) $meta_values as $meta_value) {
+                    if (is_scalar($meta_value) && !is_numeric($meta_value) && trim((string) $meta_value) !== '') {
+                        $equipment_parts[] = (string) $meta_value;
+                    }
+                }
+            }
+            if ($equipment_parts) $equipment = implode("\n", $equipment_parts);
+        }
+        if (is_array($equipment)) {
+            $parts = [];
+            $collect_equipment_text = static function ($value) use (&$collect_equipment_text, &$parts) {
+                if (is_scalar($value) && trim((string) $value) !== '') {
+                    $parts[] = (string) $value;
+                } elseif (is_array($value)) {
+                    foreach ($value as $item) $collect_equipment_text($item);
+                }
+            };
+            $collect_equipment_text($equipment);
+            $equipment = implode("\n", $parts);
+        }
+        $equipment = is_scalar($equipment) ? (string) $equipment : '';
+        $equipment = preg_replace('/<\/(?:p|div|li|h[1-6])>|<br\s*\/?\s*>/i', "\n", $equipment);
+        $equipment = html_entity_decode(wp_strip_all_tags($equipment), ENT_QUOTES, get_bloginfo('charset'));
+        $equipment = trim((string) preg_replace("/\n{3,}/", "\n\n", $equipment));
+        $body = "Pozdrav svima,\n\n";
+        $body .= "Par informacija pred put na " . $title . ".\n\n";
+        if ($date !== '') $body .= "Termin: " . $date . "\n\n";
+        $body .= "POLAZAK\n\n";
+        $body .= "Parking, Sava centar 16h. Idemo kombijem nas 6, iz BG-a. Ekipa iz Čačka, čujemo se usput za prolazno vreme i mesto čekanja u zavisnosti od graničnog prelaza.\n";
+        $body .= "Što se tiče graničnih prelaza videćemo sutra kako ćemo u zavisnosti od gužve pa ćemo se tako i dogovarati. Dve su opcije, Ribarice (preko Novog Pazara) ili na Brodarevo.\n";
+        $body .= "Toma će nas čekati u Stavni.\n\n";
+        $body .= "Svakako ovo je lokacija gde spavamo u slučaju da se zagubite:\n";
+        $body .= "https://maps.app.goo.gl/pxvRnraQTEfrUtLs5\n\n";
+        $body .= "VREME\n\n";
+        $body .= "Reklo bi se odlično.\n";
+        $body .= "Subota: 18-20 C, za sada sunčano i umeren zapadni vetar (taman da nas malo rashladi).\n";
+        $body .= "Nedelja: Umereno oblačno, umereni sever-severoistok.\n\n";
+        $body .= "OPREMA\n\n";
+        $body .= ($equipment !== '' ? $equipment : '[Oprema nije uneta u akciji.]') . "\n\nAjduk.";
+        return [
+            'subject' => $title . ' — info pred put',
+            'body' => $body,
+        ];
+    }
+
+    private function redirect_to_calculation($calculation_id, $notice) {
+        wp_safe_redirect(add_query_arg(['page' => 'linktema-calculations', 'calculation_id' => $calculation_id, 'deposit_notice' => $notice], admin_url('admin.php')));
+        exit;
+    }
+
+    public function export_calculation() {
+        $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if (!$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_export_calculation_' . $calculation_id);
+
+        global $wpdb;
+        $calculation = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . LinkTema_Prijave_Database::calculations_table() . ' WHERE id = %d', $calculation_id));
+        if (!$calculation) wp_die('Kalkulacija ne postoji.');
+        $registrations = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . LinkTema_Prijave_Database::registrations_table() . ' WHERE calculation_id = %d ORDER BY created_at ASC, id ASC', $calculation_id));
+        $base_price = $this->action_price_rsd($calculation->post_id);
+        $transport_surcharge = (float) $calculation->transport_surcharge;
+        $technical = $this->requires_height_weight($calculation->post_id);
+        $filename = sanitize_title(get_the_title($calculation->post_id)) ?: 'kalkulacija';
+
+        nocache_headers();
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '-kalkulacija.csv"');
+        $output = fopen('php://output', 'w');
+        fwrite($output, "\xEF\xBB\xBF");
+        $header = ['#', 'Ime', 'Prezime', 'Email', 'Telefon'];
+        if ($technical) $header = array_merge($header, ['Visina', 'Težina']);
+        $header = array_merge($header, ['Prevoz', 'Cena', 'Plaćeno', 'Ostalo']);
+        fputcsv($output, $header, ';', '"', '\\');
+
+        $total = 0;
+        foreach ($registrations as $index => $registration) {
+            $row_price = $base_price + ($registration->transport === 'nas_prevoz' ? $transport_surcharge : 0);
+            $total += $row_price;
+            $row = [$index + 1, $registration->first_name, $registration->last_name, $registration->email, $registration->phone];
+            if ($technical) $row = array_merge($row, [$registration->height, $registration->weight]);
+            $row = array_merge($row, [
+                $registration->transport === 'sopstveni_prevoz' ? 'Sopstveni' : 'Naš',
+                $this->csv_number($row_price),
+                $this->csv_number($registration->paid),
+                $this->csv_number($row_price - $registration->paid),
+            ]);
+            fputcsv($output, $row, ';', '"', '\\');
+        }
+        $total_row = array_fill(0, count($header), '');
+        $total_row[array_search('Cena', $header, true)] = $this->csv_number($total);
+        fputcsv($output, $total_row, ';', '"', '\\');
+        fclose($output);
+        exit;
+    }
+
+    public function export_all_emails() {
+        if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_export_all_emails');
+        $this->stream_email_export($this->email_export_registrations(), 'linktema-svi-mejlovi.csv');
+    }
+
+    public function export_year_emails() {
+        if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        $year = absint($_GET['year'] ?? 0);
+        if ($year < 2000 || $year > 2100) wp_die('Godina nije ispravna.');
+        check_admin_referer('linktema_export_year_emails_' . $year);
+        $this->stream_email_export($this->email_export_registrations($year), 'linktema-mejlovi-' . $year . '.csv');
+    }
+
+    private function email_export_registrations($year = null) {
+        global $wpdb;
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $query = "SELECT registrations.first_name, registrations.last_name, registrations.email FROM {$registrations} AS registrations INNER JOIN {$calculations} AS calculations ON calculations.id = registrations.calculation_id WHERE registrations.email <> ''";
+        if ($year) {
+            $query .= $wpdb->prepare(' AND calculations.action_date >= %s AND calculations.action_date < %s', $year . '-01-01', ($year + 1) . '-01-01');
+        }
+        $query .= ' ORDER BY registrations.created_at ASC, registrations.id ASC';
+
+        $emails = [];
+        foreach ($wpdb->get_results($query) as $registration) {
+            $email = sanitize_email($registration->email);
+            if ($email && !isset($emails[strtolower($email)])) {
+                $emails[strtolower($email)] = [
+                    'first_name' => sanitize_text_field($registration->first_name),
+                    'last_name' => sanitize_text_field($registration->last_name),
+                    'email' => $email,
+                ];
+            }
+        }
+        ksort($emails, SORT_NATURAL | SORT_FLAG_CASE);
+        return $emails;
+    }
+
+    private function registration_count_for_year($year = null) {
+        global $wpdb;
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $query = "SELECT COUNT(registrations.id) FROM {$registrations} AS registrations INNER JOIN {$calculations} AS calculations ON calculations.id = registrations.calculation_id";
+        if ($year) $query .= $wpdb->prepare(' WHERE calculations.action_date >= %s AND calculations.action_date < %s', $year . '-01-01', ($year + 1) . '-01-01');
+        return (int) $wpdb->get_var($query);
+    }
+
+    private function stream_email_export($registrations, $filename) {
+        nocache_headers();
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        $output = fopen('php://output', 'w');
+        fwrite($output, "\xEF\xBB\xBF");
+        fputcsv($output, ['Ime', 'Prezime', 'Email'], ';', '"', '\\');
+        foreach ($registrations as $registration) {
+            fputcsv($output, [$registration['first_name'], $registration['last_name'], $registration['email']], ';', '"', '\\');
+        }
+        fclose($output);
+        exit;
+    }
+
+    private function registration_data($row) {
+        if (!is_array($row)) return null;
+        $first_name = sanitize_text_field($row['first_name'] ?? '');
+        $last_name = sanitize_text_field($row['last_name'] ?? '');
+        if ($first_name === '' && $last_name === '') return null;
+        $transport = sanitize_key($row['transport'] ?? 'sopstveni_prevoz');
+        if (!in_array($transport, ['nas_prevoz', 'sopstveni_prevoz'], true)) $transport = 'sopstveni_prevoz';
+        return ['first_name' => $first_name, 'last_name' => $last_name, 'email' => sanitize_email($row['email'] ?? ''), 'phone' => sanitize_text_field($row['phone'] ?? ''), 'height' => sanitize_text_field($row['height'] ?? ''), 'weight' => sanitize_text_field($row['weight'] ?? ''), 'transport' => $transport, 'paid' => $this->money_value($row['paid'] ?? '')];
+    }
+
+    private function email_settings() {
+        $defaults = [
+            'notification_email' => '',
+            'recipient_name' => '',
+            'account_number' => '',
+            'exchange_rate' => 118,
+            'deposit_amount' => 0,
+            'payment_code' => '289',
+            'sender_name' => 'Prijava sa sajta',
+            'confirmation_text' => 'Hvala za prijavu.',
+            'contact_phone' => '',
+            'van_passenger_seats' => 7,
+            'van_consumption' => 0,
+            'fuel_price' => 0,
+            'van_cost_per_km' => 0,
+        ];
+        return wp_parse_args(get_option('linktema_prijave_email_settings', []), $defaults);
+    }
+
+    private function guide_email_for_action($post_id) {
+        $author_id = (int) get_post_field('post_author', $post_id);
+        if (!$author_id) return '';
+        $guide_email = get_user_meta($author_id, 'guide_public_email', true);
+        if ($guide_email) return sanitize_email($guide_email);
+        $user = get_userdata($author_id);
+        return $user ? sanitize_email($user->user_email) : '';
+    }
+
+    private function ips_qr_for_calculation($calculation, $amount, $settings) {
+        $account = preg_replace('/\D/', '', (string) $settings['account_number']);
+        $recipient = $this->ips_clean($settings['recipient_name']);
+        if (!$account || !$recipient || !$amount || empty($settings['payment_code'])) {
+            return ['image' => '', 'error' => 'Za QR unesi primaoca, tekući račun, akontaciju i šifru plaćanja.'];
+        }
+        $purpose = $this->ips_limit($this->ips_clean('Akontacija - ' . get_the_title($calculation->post_id)), 35);
+        $payload = implode('|', [
+            'K:PR',
+            'V:01',
+            'C:1',
+            'R:' . $account,
+            'N:' . $recipient,
+            'I:RSD' . number_format((float) $amount, 2, ',', ''),
+            'SF:' . preg_replace('/\D/', '', (string) $settings['payment_code']),
+            'S:' . $purpose,
+        ]);
+        $payload = preg_replace('/^[\s\x{00A0}]+|[\s\x{00A0}]+$/u', '', $payload);
+        $cache_key = 'linktema_ips_qr_' . md5($payload);
+        $cached = get_transient($cache_key);
+        if (is_array($cached)) return $cached;
+
+        $response = wp_remote_post('https://nbs.rs/QRcode/api/qr/v1/generate/220?lang=sr_RS_Latn', [
+            'timeout' => 15,
+            'headers' => ['Content-Type' => 'text/plain; charset=utf-8'],
+            'body' => $payload,
+        ]);
+        if (is_wp_error($response)) {
+            return ['image' => '', 'error' => 'NBS generator trenutno nije dostupan.'];
+        }
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        if (empty($data['i'])) {
+            $details = !empty($data['e']) && is_array($data['e']) ? ' ' . implode(' ', $data['e']) : '';
+            return ['image' => '', 'error' => ($data['s']['desc'] ?? 'NBS nije prihvatio podatke za QR.') . $details];
+        }
+        $result = ['image' => $data['i'], 'error' => ''];
+        set_transient($cache_key, $result, DAY_IN_SECONDS);
+        return $result;
+    }
+
+    private function ips_clean($value) {
+        return trim(str_replace(['|', "\r", "\n"], ' ', wp_strip_all_tags((string) $value)));
+    }
+
+    private function ips_limit($value, $length) {
+        return function_exists('mb_substr') ? mb_substr($value, 0, $length) : substr($value, 0, $length);
+    }
+
+    private function store_ips_qr_image($base64_image, $calculation_id, $amount) {
+        $upload = wp_upload_dir();
+        if (!empty($upload['error'])) return '';
+        $directory = trailingslashit($upload['basedir']) . 'linktema-ips';
+        if (!wp_mkdir_p($directory)) return '';
+        $filename = 'akontacija-' . absint($calculation_id) . '-' . md5($amount . $base64_image) . '.png';
+        $path = trailingslashit($directory) . $filename;
+        if (!file_exists($path) && false === file_put_contents($path, base64_decode($base64_image))) return '';
+        return trailingslashit($upload['baseurl']) . 'linktema-ips/' . $filename;
+    }
+
+    private function money_value($value) { $value = str_replace(',', '.', trim((string) $value)); return is_numeric($value) ? max(0, (float) $value) : 0; }
+    private function money_label($value) { return number_format_i18n(max(0, (float) $value), 0); }
+    private function csv_number($value) { return number_format(max(0, (float) $value), 2, '.', ','); }
+
+    private function action_price_rsd($post_id) {
+        $value = function_exists('get_field') ? get_field('total_cost', $post_id) : get_post_meta($post_id, 'total_cost', true);
+        if (!is_scalar($value)) return 0;
+        preg_match('/\d+(?:[,.]\d+)?/', (string) $value, $matches);
+        $amount = $this->money_value($matches[0] ?? '');
+        if (get_post_meta($post_id, '_linktema_total_cost_currency', true) === 'rsd') {
+            return $amount;
+        }
+        $settings = $this->email_settings();
+        $exchange_rate = max(0.01, (float) ($settings['exchange_rate'] ?? 118));
+        return $this->round_rsd_to_hundred($amount * $exchange_rate);
+    }
+
+    /** Zaokruži na stotinu: ostatak 0–74 naniže, 75–99 naviše. */
+    private function round_rsd_to_hundred($amount) {
+        $amount = max(0, (float) $amount);
+        $lower_hundred = floor($amount / 100) * 100;
+        return $lower_hundred + (($amount - $lower_hundred) >= 75 ? 100 : 0);
+    }
+
+    private function requires_height_weight($post_id) {
+        $terms = wp_get_post_terms($post_id, 'category');
+        if (is_wp_error($terms)) return false;
+        foreach ($terms as $term) {
+            $name = strtolower((string) $term->name); $slug = str_replace('-', ' ', strtolower((string) $term->slug));
+            if (strpos($name, 'kanjoning') !== false || strpos($slug, 'kanjoning') !== false || strpos($name, 'via ferata') !== false || strpos($slug, 'via ferata') !== false) return true;
+        }
+        return false;
+    }
+}
