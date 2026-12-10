@@ -14,6 +14,7 @@ final class LinkTema_Prijave_Admin {
         add_action('admin_post_linktema_delete_registration', [$this, 'delete_registration']);
         add_action('admin_post_linktema_send_deposit', [$this, 'send_deposit']);
         add_action('admin_post_linktema_send_trip_info', [$this, 'send_trip_info']);
+        add_action('admin_post_linktema_send_cancellation_email', [$this, 'send_cancellation_email']);
         add_action('admin_post_linktema_export_calculation', [$this, 'export_calculation']);
         add_action('admin_post_linktema_export_all_emails', [$this, 'export_all_emails']);
         add_action('admin_post_linktema_export_year_emails', [$this, 'export_year_emails']);
@@ -275,6 +276,9 @@ final class LinkTema_Prijave_Admin {
         $trip_info_sent = absint($_GET['trip_info_sent'] ?? 0);
         $trip_info_failed = absint($_GET['trip_info_failed'] ?? 0);
         $trip_info_notice = sanitize_key($_GET['trip_info_notice'] ?? '');
+        $cancellation_email_sent = absint($_GET['cancellation_email_sent'] ?? 0);
+        $cancellation_email_failed = absint($_GET['cancellation_email_failed'] ?? 0);
+        $cancellation_email_notice = sanitize_key($_GET['cancellation_email_notice'] ?? '');
         $trip_info_defaults = $this->trip_info_defaults($calculation->post_id);
         $trip_info = [
             'subject' => !empty($calculation->trip_info_subject) ? $calculation->trip_info_subject : $trip_info_defaults['subject'],
@@ -293,6 +297,13 @@ final class LinkTema_Prijave_Admin {
             }
         }
         $trip_info_recipient_count = count($trip_info_recipients);
+        $cancellation_email_defaults = $this->cancellation_email_defaults($calculation->post_id);
+        $cancellation_email = [
+            'subject' => !empty($calculation->cancellation_email_subject) ? $calculation->cancellation_email_subject : $cancellation_email_defaults['subject'],
+            'body' => !empty($calculation->cancellation_email_body) ? $calculation->cancellation_email_body : $cancellation_email_defaults['body'],
+        ];
+        $cancellation_email_recipients = $trip_info_recipients;
+        $cancellation_email_recipient_count = count($cancellation_email_recipients);
         $ips_qr = $this->ips_qr_for_calculation($calculation, $deposit_amount, $settings);
         $needs_height_weight = $this->requires_height_weight($calculation->post_id);
         $summary_offset = $needs_height_weight ? '63%' : '57%';
@@ -500,6 +511,15 @@ final class LinkTema_Prijave_Admin {
             if ($email) $emails[strtolower($email)] = $email;
         }
 
+        $selected_recipients = array_map('sanitize_email', (array) ($_POST['trip_info_recipients'] ?? []));
+        $selected_recipients = array_filter(array_map('strtolower', $selected_recipients));
+        $selected_recipients = array_flip($selected_recipients);
+        $emails = array_filter($emails, static function ($email, $email_key) use ($selected_recipients) {
+            return isset($selected_recipients[$email_key]);
+        }, ARRAY_FILTER_USE_BOTH);
+
+        if (!$emails) wp_die('Izaberi najmanje jednog primaoca.');
+
         $settings = $this->email_settings();
         $headers = ['Content-Type: text/html; charset=UTF-8'];
         if ($settings['notification_email']) $headers[] = 'Reply-To: ' . $settings['notification_email'];
@@ -518,6 +538,89 @@ final class LinkTema_Prijave_Admin {
             'trip_info_failed' => $failed,
         ], admin_url('admin.php')));
         exit;
+    }
+
+    public function send_cancellation_email() {
+        $calculation_id = absint($_POST['calculation_id'] ?? 0);
+        if (!$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_send_cancellation_email_' . $calculation_id);
+
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $calculation_id));
+        if (!$calculation || !current_user_can('edit_post', (int) $calculation->post_id)) wp_die('Kalkulacija ne postoji ili nemate dozvolu.');
+        $already_cancelled = !empty($calculation->is_cancelled) || get_post_meta($calculation->post_id, '_linktema_is_cancelled', true) === '1';
+        if (!$already_cancelled) {
+            $is_cancelled = !empty($_POST['cancellation_is_cancelled']);
+            $cancellation_reason = sanitize_textarea_field(wp_unslash($_POST['cancellation_reason'] ?? ''));
+            if (!$is_cancelled || $cancellation_reason === '') wp_die('Prvo označi akciju kao otkazanu i unesi razlog.');
+            $wpdb->update($calculations, [
+                'is_cancelled' => 1,
+                'cancellation_reason' => $cancellation_reason,
+            ], ['id' => $calculation_id], ['%d', '%s'], ['%d']);
+            update_post_meta((int) $calculation->post_id, '_linktema_is_cancelled', '1');
+            update_post_meta((int) $calculation->post_id, '_linktema_cancellation_reason', $cancellation_reason);
+        }
+
+        $mode = sanitize_key($_POST['cancellation_email_mode'] ?? 'send');
+        $subject = sanitize_text_field(wp_unslash($_POST['cancellation_email_subject'] ?? ''));
+        $body = sanitize_textarea_field(wp_unslash($_POST['cancellation_email_body'] ?? ''));
+        if ($subject === '' || $body === '') wp_die('Unesi naslov i tekst mejla.');
+
+        $wpdb->update($calculations, [
+            'cancellation_email_subject' => $subject,
+            'cancellation_email_body' => $body,
+        ], ['id' => $calculation_id], ['%s', '%s'], ['%d']);
+
+        if ($mode === 'save') {
+            wp_safe_redirect(add_query_arg([
+                'page' => 'linktema-calculations',
+                'calculation_id' => $calculation_id,
+                'cancellation_email_notice' => 'saved',
+            ], admin_url('admin.php')));
+            exit;
+        }
+
+        $recipients = [];
+        foreach ($wpdb->get_results($wpdb->prepare("SELECT first_name, email FROM {$registrations} WHERE calculation_id = %d AND email <> '' ORDER BY created_at ASC, id ASC", $calculation_id)) as $recipient) {
+            $email = sanitize_email($recipient->email);
+            $email_key = strtolower($email);
+            if ($email && empty($recipients[$email_key])) {
+                $recipients[$email_key] = [
+                    'email' => $email,
+                    'first_name' => sanitize_text_field($recipient->first_name),
+                ];
+            }
+        }
+
+        $settings = $this->email_settings();
+        $headers = ['Content-Type: text/html; charset=UTF-8'];
+        if ($settings['notification_email']) $headers[] = 'Reply-To: ' . $settings['notification_email'];
+        $sent = 0;
+        $failed = 0;
+        foreach ($recipients as $recipient) {
+            $greeting = 'Pozdrav' . ($recipient['first_name'] ? ' ' . $recipient['first_name'] : '') . ",\n\n";
+            $html_body = wpautop(make_clickable(esc_html($greeting . $body)));
+            if (wp_mail($recipient['email'], $subject, $html_body, $headers)) $sent++;
+            else $failed++;
+        }
+
+        wp_safe_redirect(add_query_arg([
+            'page' => 'linktema-calculations',
+            'calculation_id' => $calculation_id,
+            'cancellation_email_sent' => $sent,
+            'cancellation_email_failed' => $failed,
+        ], admin_url('admin.php')));
+        exit;
+    }
+
+    private function cancellation_email_defaults($post_id) {
+        $title = html_entity_decode(wp_strip_all_tags(get_the_title($post_id)), ENT_QUOTES, get_bloginfo('charset'));
+        return [
+            'subject' => 'OTKAZIVANJE - ' . $title,
+            'body' => "Vedro,\nAjduk.",
+        ];
     }
 
     private function trip_info_defaults($post_id) {
