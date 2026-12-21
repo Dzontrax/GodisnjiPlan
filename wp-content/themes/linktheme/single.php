@@ -22,7 +22,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Raleway:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
- //komentar
 
   <?php wp_head(); ?>
 </head>
@@ -165,7 +164,7 @@
             <?php if (!empty($total_cost) || !empty($included) || !empty($not_included)) : ?>
 
               <?php if (!empty($total_cost)) : ?>
-                <h4 class="fw-bold mb-2">Ukupni troškovi: <?php echo esc_html($total_cost); ?></h4>
+                <h4 class="fw-bold mb-2">KOTIZACIJA: <?php echo esc_html($total_cost); ?></h4>
                 <hr class="tw-hr">
                 <div class="mb-4"></div>
               <?php endif; ?>
