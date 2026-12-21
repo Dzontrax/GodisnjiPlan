@@ -410,6 +410,29 @@ function linktema_archive_post($post_id) {
 }
 
 /**
+ * Pri ponovnom korišćenju plana osveži Napomenu iz aktuelne ACF podrazumevane vrednosti.
+ * ACF inače čuva staru vrednost u post meta podacima, pa promena Default Value ne bi
+ * važila za post koji se vraća iz arhive.
+ */
+function linktema_refresh_default_note_on_unarchive($post_id) {
+    if (!function_exists('get_field_object') || !function_exists('update_field')) {
+        return;
+    }
+
+    $field = get_field_object('disclamer', $post_id, false, false);
+    if (!is_array($field) || empty($field['key']) || !array_key_exists('default_value', $field)) {
+        return;
+    }
+
+    $default_note = $field['default_value'];
+    if (is_array($default_note) || is_object($default_note)) {
+        return;
+    }
+
+    update_field($field['key'], (string) $default_note, $post_id);
+}
+
+/**
  * Vrati arhiviran post u publish status.
  */
 function linktema_unarchive_post($post_id) {
@@ -441,6 +464,10 @@ function linktema_unarchive_post($post_id) {
     ], true);
 
     unset($GLOBALS['linktema_unarchiving_post_ids'][$post_id]);
+
+    if (!is_wp_error($result)) {
+        linktema_refresh_default_note_on_unarchive($post_id);
+    }
 
     return $result;
 }
