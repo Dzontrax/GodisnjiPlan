@@ -18,7 +18,7 @@
   <div class="row justify-content-center">
     <div class="col-12 col-md-6 col-lg-5">
 
-      <h1 class="text-center mb-4">GODIŠNJI PLAN <?php echo esc_html(wp_date('Y')); ?></h1>
+      <h1 class="text-center mb-4">GODIŠNJI PLAN <?php echo esc_html(linktema_front_plan_year()); ?></h1>
       <?php
         $home_guides = get_users([
           'orderby' => 'display_name',
@@ -74,7 +74,7 @@
 
             $post_id  = get_the_ID();
             $subtitle = function_exists('get_field') ? get_field('hero_subtitle', $post_id) : '';
-            $date     = function_exists('get_field') ? get_field('hero_date', $post_id) : '';
+            $date     = linktema_action_dates_label($post_id);
 
       ?>
 

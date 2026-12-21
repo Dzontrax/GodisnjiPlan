@@ -2,7 +2,7 @@
 defined('ABSPATH') || exit;
 
 final class LinkTema_Prijave_Database {
-    const VERSION = '0.3.19';
+    const VERSION = '0.3.22';
 
     public static function registrations_table() {
         global $wpdb;

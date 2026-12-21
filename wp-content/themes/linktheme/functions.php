@@ -61,6 +61,15 @@ function tw_extra_user_fields($user) { ?>
                        class="regular-text" />
             </td>
         </tr>
+        <tr>
+            <th><label for="guide_membership_number">Matični broj vodiča</label></th>
+            <td>
+                <input type="text" name="guide_membership_number" id="guide_membership_number"
+                       value="<?php echo esc_attr(get_user_meta($user->ID, 'guide_membership_number', true)); ?>"
+                       class="regular-text" placeholder="npr. MB642" />
+                <p class="description">Prikazuje se na izveštaju sa akcije.</p>
+            </td>
+        </tr>
 
         <tr>
             <th><label for="guide_photo">URL slike</label></th>
@@ -111,6 +120,9 @@ function tw_save_extra_user_fields($user_id) {
     if (isset($_POST['guide_phone']))
         update_user_meta($user_id, 'guide_phone', sanitize_text_field($_POST['guide_phone']));
 
+    if (isset($_POST['guide_membership_number']))
+        update_user_meta($user_id, 'guide_membership_number', sanitize_text_field($_POST['guide_membership_number']));
+
     if (isset($_POST['guide_photo']))
         update_user_meta($user_id, 'guide_photo', esc_url_raw($_POST['guide_photo']));
 
@@ -130,11 +142,92 @@ if (!function_exists('tw_meta')) {
   }
 }
 
+/** Datum akcije iz novih ACF Date Picker polja, uz hero_date rezervu za stare akcije. */
+function linktema_action_date_object($post_id, $field_name) {
+    $value = function_exists('get_field') ? get_field($field_name, $post_id, false) : get_post_meta($post_id, $field_name, true);
+    if (!is_scalar($value)) return null;
+    $value = trim((string) $value);
+    if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $value, $matches)) {
+        return DateTimeImmutable::createFromFormat('!Ymd', $value) ?: null;
+    }
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value)) {
+        return DateTimeImmutable::createFromFormat('!Y-m-d', $value) ?: null;
+    }
+    return null;
+}
+
+function linktema_action_dates_label($post_id) {
+    $start = linktema_action_date_object($post_id, 'action_date');
+    $end = linktema_action_date_object($post_id, 'action_end_date');
+    if (!$start) return tw_meta($post_id, 'hero_date');
+    if (!$end || $start->format('Ymd') === $end->format('Ymd')) return $start->format('d.m.Y');
+    if ($start->format('Y-m') === $end->format('Y-m')) return $start->format('d') . '-' . $end->format('d.m.Y');
+    if ($start->format('Y') === $end->format('Y')) return $start->format('d.m') . '-' . $end->format('d.m.Y');
+    return $start->format('d.m.Y') . '-' . $end->format('d.m.Y');
+}
+
+/** Godina plana je godina prve naredne objavljene akcije. */
+function linktema_front_plan_year() {
+    $today = (int) wp_date('Ymd');
+    $post_ids = get_posts([
+        'post_type'      => 'post',
+        'post_status'    => 'publish',
+        'posts_per_page' => 1,
+        'fields'         => 'ids',
+        'meta_key'       => 'action_date',
+        'meta_value'     => $today,
+        'meta_compare'   => '>=',
+        'orderby'        => 'meta_value_num',
+        'order'          => 'ASC',
+    ]);
+
+    if ($post_ids) {
+        $date = linktema_action_date_object((int) $post_ids[0], 'action_date');
+        if ($date) return $date->format('Y');
+    }
+
+    return wp_date('Y');
+}
+
 add_action('personal_options_update', 'tw_save_extra_user_fields');
 add_action('edit_user_profile_update', 'tw_save_extra_user_fields');
 
 add_theme_support('title-tag');
 add_theme_support('post-thumbnails');
+
+/** Upitnik uz stari datum, sa objašnjenjem na hover. */
+function linktema_hero_date_help_icon() {
+    ?>
+    <style>
+      .linktema-acf-help { position:relative; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:5px; border-radius:50%; background:#2271b1; color:#fff; cursor:help; font-size:11px; font-weight:700; line-height:1; vertical-align:middle; }
+      .linktema-acf-help::after { position:absolute; z-index:100; bottom:calc(100% + 7px); left:50%; width:260px; padding:8px 10px; border-radius:4px; background:#1d2327; color:#fff; content:attr(data-tooltip); font-size:12px; font-weight:400; line-height:1.35; opacity:0; pointer-events:none; transform:translate(-50%, 4px); transition:opacity .15s ease, transform .15s ease; visibility:hidden; }
+      .linktema-acf-help:hover::after { opacity:1; transform:translate(-50%, 0); visibility:visible; }
+    </style>
+    <script>
+      jQuery(function ($) {
+        function addHeroDateHelp() {
+          $('.acf-field[data-name="hero_date"] > .acf-label label').each(function () {
+            if ($(this).find('.linktema-acf-help').length) return;
+            $('<span class="linktema-acf-help" data-tooltip="Ovo je tekst za prikaz na sajtu (npr. 02–04.10). Za statistiku i izveštaj koriste se Datum održavanja i Datum završetka.">?</span>').appendTo(this);
+          });
+        }
+        addHeroDateHelp();
+        if (window.acf) acf.addAction('append', addHeroDateHelp);
+      });
+    </script>
+    <?php
+}
+add_action('acf/input/admin_footer', 'linktema_hero_date_help_icon');
+
+/** Jasnija ACF poruka kada obavezna Planina nije uneta. */
+function linktema_validate_mountain_field($valid, $value) {
+    $is_empty = is_array($value) ? empty($value) : trim((string) $value) === '';
+    if ($is_empty) {
+        return 'Planina je obavezna jer se koristi za izveštaj sa akcije i statistiku.';
+    }
+    return $valid;
+}
+add_filter('acf/validate_value/name=mountain', 'linktema_validate_mountain_field', 20, 2);
 
 /** Osnovna cena akcije se unosi bez doplate za naš prevoz. */
 function linktema_label_total_cost_as_base_price($field) {
