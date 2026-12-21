@@ -61,6 +61,15 @@ function tw_extra_user_fields($user) { ?>
                        class="regular-text" />
             </td>
         </tr>
+        <tr>
+            <th><label for="guide_membership_number">Matični broj vodiča</label></th>
+            <td>
+                <input type="text" name="guide_membership_number" id="guide_membership_number"
+                       value="<?php echo esc_attr(get_user_meta($user->ID, 'guide_membership_number', true)); ?>"
+                       class="regular-text" placeholder="npr. MB642" />
+                <p class="description">Prikazuje se na izveštaju sa akcije.</p>
+            </td>
+        </tr>
 
         <tr>
             <th><label for="guide_photo">URL slike</label></th>
@@ -110,6 +119,9 @@ function tw_save_extra_user_fields($user_id) {
 
     if (isset($_POST['guide_phone']))
         update_user_meta($user_id, 'guide_phone', sanitize_text_field($_POST['guide_phone']));
+
+    if (isset($_POST['guide_membership_number']))
+        update_user_meta($user_id, 'guide_membership_number', sanitize_text_field($_POST['guide_membership_number']));
 
     if (isset($_POST['guide_photo']))
         update_user_meta($user_id, 'guide_photo', esc_url_raw($_POST['guide_photo']));

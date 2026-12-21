@@ -1,4 +1,19 @@
-<?php defined('ABSPATH') || exit; ?>
+<?php defined('ABSPATH') || exit;
+
+$report_guide_ids = get_post_meta((int) $calculation->post_id, '_linktema_plan_guide_ids', true);
+$report_guide_ids = is_array($report_guide_ids) ? array_values(array_filter(array_map('absint', $report_guide_ids))) : [];
+if (!$report_guide_ids) {
+    $report_guide_ids = [(int) get_post_field('post_author', (int) $calculation->post_id)];
+}
+$report_guide = !empty($report_guide_ids[0]) ? get_userdata($report_guide_ids[0]) : null;
+$report_guide_name = '';
+$report_guide_membership_number = '';
+if ($report_guide instanceof WP_User) {
+    $report_guide_name = trim($report_guide->first_name . ' ' . $report_guide->last_name);
+    if ($report_guide_name === '') $report_guide_name = $report_guide->display_name;
+    $report_guide_membership_number = (string) get_user_meta($report_guide->ID, 'guide_membership_number', true);
+}
+?>
 <div class="wrap linktema-calculation-detail">
     <h1>Kalkulacija: <?php echo esc_html(get_the_title($calculation->post_id)); ?></h1>
     <p><a href="<?php echo esc_url(admin_url('admin.php?page=linktema-calculations')); ?>">← Sve kalkulacije</a> &nbsp;|&nbsp; Akcija: <strong><?php echo esc_html(get_the_title($calculation->post_id)); ?></strong></p>
@@ -205,7 +220,7 @@
                     <p><label for="linktema-report-same-actions"><strong>Broj istih akcija u godini</strong></label><input id="linktema-report-same-actions" name="action_report[same_actions]" type="number" min="0" value="<?php echo esc_attr($action_report['same_actions']); ?>"></p>
                     <p class="linktema-report-full"><label for="linktema-report-description"><strong>Kratak opis ture</strong></label><textarea id="linktema-report-description" class="large-text" name="action_report[description]" rows="9"><?php echo esc_textarea($action_report['description']); ?></textarea></p>
                 </div>
-                <p class="submit"><button type="submit" class="button button-primary">Save</button> <button type="button" class="button" data-linktema-close-modal>Cancel</button></p>
+                <p class="submit"><button type="submit" class="button button-primary">Save</button> <button type="button" class="button" id="linktema-print-action-report">Štampaj / sačuvaj kao PDF</button> <button type="button" class="button" data-linktema-close-modal>Cancel</button></p>
             </form>
         </div>
     </div>
@@ -294,6 +309,58 @@
         setupModal('linktema-trip-info-modal', 'linktema-open-trip-info');
         setupModal('linktema-cancellation-email-modal', 'linktema-open-cancellation-email', syncCancellationEmailState);
         setupModal('linktema-action-report-modal', 'linktema-open-action-report');
+
+        var printReportButton = document.getElementById('linktema-print-action-report');
+        if (printReportButton) {
+            printReportButton.addEventListener('click', function () {
+                var value = function (id) {
+                    var field = document.getElementById(id);
+                    return field ? field.value.trim() : '';
+                };
+                var escapeHtml = function (text) {
+                    var element = document.createElement('div');
+                    element.textContent = text || '—';
+                    return element.innerHTML;
+                };
+                var multiline = function (text) {
+                    return escapeHtml(text).replace(/\r?\n/g, '<br>');
+                };
+                var report = {
+                    mountain: value('linktema-report-mountain'),
+                    dates: value('linktema-report-dates'),
+                    actionName: value('linktema-report-action-name'),
+                    departure: value('linktema-report-departure'),
+                    returnTime: value('linktema-report-return'),
+                    maxAltitude: value('linktema-report-max-altitude'),
+                    ascent: value('linktema-report-ascent'),
+                    descent: value('linktema-report-descent'),
+                    distance: value('linktema-report-distance'),
+                    participants: value('linktema-report-participants'),
+                    sameActions: value('linktema-report-same-actions'),
+                    description: value('linktema-report-description')
+                };
+                var printWindow = window.open('', '_blank');
+                if (!printWindow) {
+                    window.alert('Browser je blokirao prozor za štampu. Dozvoli pop-up prozore i pokušaj ponovo.');
+                    return;
+                }
+                var title = report.actionName || 'Izveštaj sa akcije';
+                var logoUrl = <?php echo wp_json_encode(get_stylesheet_directory_uri() . '/assets/logo.png'); ?>;
+                var guideName = <?php echo wp_json_encode($report_guide_name); ?>;
+                var guideMembershipNumber = <?php echo wp_json_encode($report_guide_membership_number); ?>;
+                printWindow.document.open();
+                printWindow.document.write('<!doctype html><html lang="sr"><head><meta charset="utf-8"><title>' + escapeHtml(title) + '</title><style>' +
+                    '@page{size:A4;margin:14mm 16mm}*{box-sizing:border-box}body{margin:0;color:#111;font-family:Arial,sans-serif;font-size:11pt;line-height:1.25}.report{width:100%}.report-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px}.club{font-size:10pt}.club strong{display:block;margin-bottom:12px}.club p{margin:0}.logo{width:135px;height:auto;object-fit:contain}.report-title{text-align:center;margin:18px 0 28px;font-size:14pt;font-weight:700;text-decoration:underline}.summary{width:100%;border-collapse:collapse;margin-bottom:15px}.summary td{border:1px solid #555;padding:5px 9px;vertical-align:top}.summary .two-col{width:50%}.summary .label{display:inline-block;min-width:145px}.metric{width:52%}.section-title{margin:20px 0 10px;font-size:12pt;font-weight:700;font-style:italic;text-decoration:underline}.description{min-height:245px;white-space:normal}.footer{margin-top:42px;border:1px solid #555}.footer-note{padding:6px 10px;border-bottom:1px solid #555;font-size:9pt;font-style:italic;font-weight:700}.signatures{display:grid;grid-template-columns:1fr 1.5fr .8fr}.signatures div{min-height:43px;padding:5px 8px;border-right:1px solid #555;text-align:center}.signatures div:last-child{border-right:0}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><main class="report">' +
+                    '<header class="report-header"><div class="club"><strong>PK „Extreme Summit Team“ Beograd</strong><p>Ljubinke Bobić 6, 11070 Beograd</p><p>PIB: 103981141</p><p>mail: office@extremesummitteam.com</p><p>TR: 160-005400041303-57</p></div><img class="logo" src="' + escapeHtml(logoUrl) + '" alt="EST"></header>' +
+                    '<h1 class="report-title">IZVEŠTAJ SA AKCIJE</h1>' +
+                    '<table class="summary"><tr><td class="two-col"><span class="label">Planina:</span> ' + escapeHtml(report.mountain) + '<br><br><span class="label">Naziv akcije:</span> ' + escapeHtml(report.actionName) + '</td><td class="two-col"><span class="label">Datumi i vremena:</span> ' + escapeHtml(report.dates) + '<br><span class="label">Polaska:</span> ' + escapeHtml(report.departure) + '<br><span class="label">Povratka:</span> ' + escapeHtml(report.returnTime) + '</td></tr>' +
+                    '<tr><td class="metric">Maksimalna dostignuta visina</td><td>' + escapeHtml(report.maxAltitude) + '</td></tr><tr><td class="metric">Ukupna visinska razlika u usponu</td><td>' + escapeHtml(report.ascent) + '</td></tr><tr><td class="metric">Ukupna visinska razlika u spuštanju</td><td>' + escapeHtml(report.descent) + '</td></tr><tr><td class="metric">Ukupni pređeni put peške</td><td>' + escapeHtml(report.distance) + '</td></tr><tr><td class="metric">Broj učesnika</td><td>' + escapeHtml(report.participants) + '</td></tr><tr><td class="metric">Ukupan broj izvedenih istih akcija u toku godine</td><td>' + escapeHtml(report.sameActions) + '</td></tr></table>' +
+                    '<h2 class="section-title">KRATAK OPIS TURE</h2><div class="description">' + multiline(report.description) + '</div>' +
+                    '<footer class="footer"><div class="footer-note">Napomena: Izveštaj popunjava vodič u 2 primerka.<br>&nbsp;&nbsp;&nbsp;&nbsp;Jedan zadržava za sebe, a drugi predaje klubu.</div><div class="signatures"><div>Overava klub</div><div>Potpis vodiča<br><strong>' + escapeHtml(guideName) + '</strong></div><div>Matični broj<br><strong>' + escapeHtml(guideMembershipNumber) + '</strong></div></div></footer>' +
+                    '</main><script>window.onload=function(){window.focus();window.print();};<\/script></body></html>');
+                printWindow.document.close();
+            });
+        }
     });
     </script>
 </div>
