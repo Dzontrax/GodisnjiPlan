@@ -130,6 +130,30 @@ if (!function_exists('tw_meta')) {
   }
 }
 
+/** Datum akcije iz novih ACF Date Picker polja, uz hero_date rezervu za stare akcije. */
+function linktema_action_date_object($post_id, $field_name) {
+    $value = function_exists('get_field') ? get_field($field_name, $post_id, false) : get_post_meta($post_id, $field_name, true);
+    if (!is_scalar($value)) return null;
+    $value = trim((string) $value);
+    if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $value, $matches)) {
+        return DateTimeImmutable::createFromFormat('!Ymd', $value) ?: null;
+    }
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value)) {
+        return DateTimeImmutable::createFromFormat('!Y-m-d', $value) ?: null;
+    }
+    return null;
+}
+
+function linktema_action_dates_label($post_id) {
+    $start = linktema_action_date_object($post_id, 'action_date');
+    $end = linktema_action_date_object($post_id, 'action_end_date');
+    if (!$start) return tw_meta($post_id, 'hero_date');
+    if (!$end || $start->format('Ymd') === $end->format('Ymd')) return $start->format('d.m.Y');
+    if ($start->format('Y-m') === $end->format('Y-m')) return $start->format('d') . '-' . $end->format('d.m.Y');
+    if ($start->format('Y') === $end->format('Y')) return $start->format('d.m') . '-' . $end->format('d.m.Y');
+    return $start->format('d.m.Y') . '-' . $end->format('d.m.Y');
+}
+
 add_action('personal_options_update', 'tw_save_extra_user_fields');
 add_action('edit_user_profile_update', 'tw_save_extra_user_fields');
 

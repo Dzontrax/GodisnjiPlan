@@ -74,7 +74,7 @@
 
             $post_id  = get_the_ID();
             $subtitle = function_exists('get_field') ? get_field('hero_subtitle', $post_id) : '';
-            $date     = function_exists('get_field') ? get_field('hero_date', $post_id) : '';
+            $date     = linktema_action_dates_label($post_id);
 
       ?>
 

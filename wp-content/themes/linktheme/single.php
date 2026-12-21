@@ -91,7 +91,7 @@
 
             <?php
               $post_id  = get_the_ID();
-              $dates    = tw_meta($post_id, 'hero_date');
+              $dates    = linktema_action_dates_label($post_id);
               $subtitle = tw_meta($post_id, 'hero_subtitle');
               $category_names = wp_get_post_terms($post_id, 'category', [
                 'fields'  => 'names',
