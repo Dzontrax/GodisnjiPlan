@@ -34,7 +34,10 @@
             <?php endif; ?>
             <?php foreach ($items as $calculation) : ?>
                 <?php
-                $term = function_exists('get_field') ? trim((string) get_field('hero_date', $calculation->post_id)) : '';
+                $term = function_exists('linktema_action_dates_label') ? linktema_action_dates_label($calculation->post_id) : '';
+                if ($term === '' && function_exists('get_field')) {
+                    $term = trim((string) get_field('hero_date', $calculation->post_id));
+                }
                 if ($term === '') {
                     $term = $calculation->action_date ?: '';
                     if ($calculation->end_date) $term .= ($term ? ' — ' : '') . $calculation->end_date;

@@ -706,6 +706,7 @@ final class LinkTema_Prijave_Admin {
         $report_dates = $this->report_date_range($post_id, $field_value('hero_date'));
         $mountain = $field_value('mountain');
         $action_name = html_entity_decode(wp_strip_all_tags(get_the_title($post_id)), ENT_QUOTES, get_bloginfo('charset'));
+        $same_actions = $this->matching_action_count_for_year($calculation);
         $defaults = [
             'mountain' => $mountain,
             'action_name' => $action_name,
@@ -717,7 +718,7 @@ final class LinkTema_Prijave_Admin {
             'descent' => '',
             'distance' => '',
             'participants' => count($registrations),
-            'same_actions' => $this->matching_action_count_for_year($calculation),
+            'same_actions' => $same_actions,
             'description' => trim(html_entity_decode(wp_strip_all_tags((string) get_post_field('post_content', $post_id)), ENT_QUOTES, get_bloginfo('charset'))),
         ];
         $saved = get_post_meta($post_id, '_linktema_action_report', true);
@@ -728,6 +729,7 @@ final class LinkTema_Prijave_Admin {
         // Planina uvek prati aktuelni ACF podatak sa akcije.
         $defaults['mountain'] = $mountain;
         $defaults['dates'] = $report_dates;
+        $defaults['same_actions'] = $same_actions;
         // Ukloni raniji automatski dodatak „Planina —” iz već sačuvanih izveštaja.
         $legacy_suffix = ' — ' . $action_name;
         if ($legacy_suffix !== '' && substr((string) $defaults['action_name'], -strlen($legacy_suffix)) === $legacy_suffix) {
@@ -737,7 +739,7 @@ final class LinkTema_Prijave_Admin {
     }
 
     private function matching_action_count_for_year($calculation) {
-        $year = absint(substr((string) $calculation->action_date, 0, 4));
+        $year = absint(substr((string) $this->action_date_for_post((int) $calculation->post_id), 0, 4));
         if (!$year) $year = (int) current_time('Y');
 
         $terms = wp_get_post_terms((int) $calculation->post_id, 'category', ['fields' => 'ids']);
@@ -757,21 +759,26 @@ final class LinkTema_Prijave_Admin {
         $category_term_ids = array_values(array_unique(array_filter($category_term_ids)));
         if (!$category_term_ids) return 0;
 
-        global $wpdb;
-        $table = LinkTema_Prijave_Database::calculations_table();
-        $placeholders = implode(', ', array_fill(0, count($category_term_ids), '%d'));
-        $sql = "SELECT COUNT(DISTINCT calculations.id)
-            FROM {$table} AS calculations
-            INNER JOIN {$wpdb->posts} AS posts ON posts.ID = calculations.post_id
-            INNER JOIN {$wpdb->term_relationships} AS relationships ON relationships.object_id = posts.ID
-            INNER JOIN {$wpdb->term_taxonomy} AS taxonomy ON taxonomy.term_taxonomy_id = relationships.term_taxonomy_id
-            WHERE posts.post_status = 'archived'
-              AND calculations.is_cancelled = 0
-              AND calculations.action_date IS NOT NULL
-              AND YEAR(calculations.action_date) = %d
-              AND taxonomy.taxonomy = 'category'
-              AND taxonomy.term_id IN ({$placeholders})";
-        $count = (int) $wpdb->get_var($wpdb->prepare($sql, array_merge([$year], $category_term_ids)));
+        $post_ids = get_posts([
+            'post_type' => 'post',
+            // Kalkulacija postoji i za klon koji WordPress napravi kao nacrt,
+            // zato statistika mora da vidi iste statuse kao i lista kalkulacija.
+            'post_status' => ['publish', 'future', 'draft', 'pending', 'private', 'archived'],
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'tax_query' => [[
+                'taxonomy' => 'category',
+                'field' => 'term_id',
+                'terms' => $category_term_ids,
+                'operator' => 'IN',
+            ]],
+        ]);
+        $count = 0;
+        foreach ($post_ids as $post_id) {
+            if (get_post_meta($post_id, '_linktema_is_cancelled', true) === '1') continue;
+            $action_date = $this->action_date_for_post((int) $post_id);
+            if ($action_date && absint(substr($action_date, 0, 4)) === $year) $count++;
+        }
         return $count;
     }
 

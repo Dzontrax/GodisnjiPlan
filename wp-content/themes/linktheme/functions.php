@@ -154,39 +154,34 @@ function linktema_action_dates_label($post_id) {
     return $start->format('d.m.Y') . '-' . $end->format('d.m.Y');
 }
 
+/** Godina plana je godina prve naredne objavljene akcije. */
+function linktema_front_plan_year() {
+    $today = (int) wp_date('Ymd');
+    $post_ids = get_posts([
+        'post_type'      => 'post',
+        'post_status'    => 'publish',
+        'posts_per_page' => 1,
+        'fields'         => 'ids',
+        'meta_key'       => 'action_date',
+        'meta_value'     => $today,
+        'meta_compare'   => '>=',
+        'orderby'        => 'meta_value_num',
+        'order'          => 'ASC',
+    ]);
+
+    if ($post_ids) {
+        $date = linktema_action_date_object((int) $post_ids[0], 'action_date');
+        if ($date) return $date->format('Y');
+    }
+
+    return wp_date('Y');
+}
+
 add_action('personal_options_update', 'tw_save_extra_user_fields');
 add_action('edit_user_profile_update', 'tw_save_extra_user_fields');
 
 add_theme_support('title-tag');
 add_theme_support('post-thumbnails');
-
-/** Planina je zaseban podatak za izveštaj sa akcije; ne menja naslov samog WP posta. */
-function linktema_register_action_mountain_field() {
-    if (!function_exists('acf_add_local_field_group')) return;
-
-    acf_add_local_field_group([
-        'key' => 'group_linktema_action_report',
-        'title' => 'Izveštaj sa akcije',
-        'fields' => [[
-            'key' => 'field_linktema_action_mountain',
-            'label' => 'mountain',
-            'name' => 'mountain',
-            'type' => 'text',
-            'instructions' => 'npr. Šar planina.',
-            'required' => 1,
-            'wrapper' => ['width' => '50'],
-        ]],
-        'location' => [[[
-            'param' => 'post_type',
-            'operator' => '==',
-            'value' => 'post',
-        ]]],
-        'position' => 'normal',
-        'style' => 'default',
-        'active' => true,
-    ]);
-}
-add_action('acf/init', 'linktema_register_action_mountain_field');
 
 /** Upitnik uz stari datum, sa objašnjenjem na hover. */
 function linktema_hero_date_help_icon() {
