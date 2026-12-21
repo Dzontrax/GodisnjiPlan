@@ -14,6 +14,7 @@
     <?php if ($cancellation_email_notice === 'saved') : ?><div class="notice notice-success is-dismissible"><p>Cancellation email text has been saved.</p></div><?php endif; ?>
     <?php if ($cancellation_email_sent) : ?><div class="notice notice-success is-dismissible"><p>Mejl o otkazivanju je poslat na <?php echo esc_html($cancellation_email_sent); ?> <?php echo $cancellation_email_sent === 1 ? 'adresu' : 'adresa'; ?>.</p></div><?php endif; ?>
     <?php if ($cancellation_email_failed) : ?><div class="notice notice-error"><p>Slanje nije uspelo za <?php echo esc_html($cancellation_email_failed); ?> <?php echo $cancellation_email_failed === 1 ? 'adresu' : 'adresa'; ?>.</p></div><?php endif; ?>
+    <?php if ($action_report_notice === 'saved') : ?><div class="notice notice-success is-dismissible"><p>Izveštaj sa akcije je sačuvan.</p></div><?php endif; ?>
 
     <form id="linktema-calculation-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" data-base-price="<?php echo esc_attr($base_price); ?>">
         <input type="hidden" name="action" value="linktema_save_calculation">
@@ -112,6 +113,7 @@
             <span><button class="button button-primary" type="submit">Sačuvaj tabelu</button> <a class="button" href="<?php echo esc_url($export_url); ?>">Export to CSV</a></span>
             <span class="linktema-calculation-email-actions">
                 <?php $show_cancellation_email_button = !empty($calculation->is_cancelled) && trim((string) ($calculation->cancellation_reason ?? '')) !== ''; ?>
+                <button type="button" id="linktema-open-action-report" class="button">Generisi izveštaj sa akcije</button>
                 <button type="button" id="linktema-open-cancellation-email" class="button" data-has-recipients="<?php echo $cancellation_email_recipient_count ? '1' : '0'; ?>" title="Primalaca sa mejlom: <?php echo esc_attr($cancellation_email_recipient_count); ?>"<?php echo $show_cancellation_email_button ? '' : ' hidden'; ?><?php disabled($cancellation_email_recipient_count === 0); ?>>Pošalji email o otkazivanju</button>
                 <button type="button" id="linktema-open-trip-info" class="button button-primary" title="Primalaca sa mejlom: <?php echo esc_attr($trip_info_recipient_count); ?>"<?php disabled($trip_info_recipient_count === 0); ?>>Pošalji email info pred put</button>
             </span>
@@ -174,6 +176,36 @@
                 <p><label for="linktema-cancellation-email-subject"><strong>Subject</strong></label><br><input class="regular-text" id="linktema-cancellation-email-subject" name="cancellation_email_subject" value="<?php echo esc_attr($cancellation_email['subject']); ?>" required></p>
                 <p><label for="linktema-cancellation-email-body"><strong>Email text</strong></label><br><textarea class="large-text" rows="20" id="linktema-cancellation-email-body" name="cancellation_email_body" required><?php echo esc_textarea($cancellation_email['body']); ?></textarea></p>
                 <p class="submit"><button type="submit" class="button" name="cancellation_email_mode" value="save" onclick="this.form.dataset.cancellationEmailMode='save';">Save</button> <button type="submit" class="button button-primary" name="cancellation_email_mode" value="send" onclick="this.form.dataset.cancellationEmailMode='send';">Send to <?php echo esc_html($cancellation_email_recipient_count); ?> recipients</button> <button type="button" class="button" data-linktema-close-modal>Cancel</button></p>
+            </form>
+        </div>
+    </div>
+
+    <div id="linktema-action-report-modal" class="linktema-modal" hidden>
+        <div class="linktema-modal-backdrop" data-linktema-close-modal></div>
+        <div class="linktema-modal-dialog linktema-action-report-dialog" role="dialog" aria-modal="true" aria-labelledby="linktema-action-report-title">
+            <button type="button" class="linktema-modal-close" aria-label="Zatvori" data-linktema-close-modal>×</button>
+            <h2 id="linktema-action-report-title">Izveštaj sa akcije</h2>
+            <p>Polja su unapred popunjena iz akcije i kalkulacije. Po potrebi ih izmeni pre čuvanja.</p>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="linktema_save_action_report">
+                <input type="hidden" name="calculation_id" value="<?php echo esc_attr($calculation_id); ?>">
+                <?php wp_nonce_field('linktema_save_action_report_' . $calculation_id); ?>
+
+                <div class="linktema-report-fields">
+                    <p><label for="linktema-report-mountain"><strong>Planina</strong></label><input id="linktema-report-mountain" name="action_report[mountain]" value="<?php echo esc_attr($action_report['mountain']); ?>"></p>
+                    <p><label for="linktema-report-dates"><strong>Datumi i vremena</strong></label><input id="linktema-report-dates" name="action_report[dates]" value="<?php echo esc_attr($action_report['dates']); ?>"></p>
+                    <p class="linktema-report-full"><label for="linktema-report-action-name"><strong>Naziv akcije</strong></label><input id="linktema-report-action-name" name="action_report[action_name]" value="<?php echo esc_attr($action_report['action_name']); ?>"></p>
+                    <p><label for="linktema-report-departure"><strong>Polazak</strong></label><input id="linktema-report-departure" name="action_report[departure]" value="<?php echo esc_attr($action_report['departure']); ?>" placeholder="npr. 16:00"></p>
+                    <p><label for="linktema-report-return"><strong>Povratak</strong></label><input id="linktema-report-return" name="action_report[return]" value="<?php echo esc_attr($action_report['return']); ?>" placeholder="npr. 20:00"></p>
+                    <p><label for="linktema-report-max-altitude"><strong>Maksimalna dostignuta visina</strong></label><input id="linktema-report-max-altitude" name="action_report[max_altitude]" value="<?php echo esc_attr($action_report['max_altitude']); ?>" placeholder="m"></p>
+                    <p><label for="linktema-report-ascent"><strong>Ukupna visinska razlika u usponu</strong></label><input id="linktema-report-ascent" name="action_report[ascent]" value="<?php echo esc_attr($action_report['ascent']); ?>" placeholder="m"></p>
+                    <p><label for="linktema-report-descent"><strong>Ukupna visinska razlika u spuštanju</strong></label><input id="linktema-report-descent" name="action_report[descent]" value="<?php echo esc_attr($action_report['descent']); ?>" placeholder="m"></p>
+                    <p><label for="linktema-report-distance"><strong>Ukupni pređeni put peške</strong></label><input id="linktema-report-distance" name="action_report[distance]" value="<?php echo esc_attr($action_report['distance']); ?>" placeholder="km"></p>
+                    <p><label for="linktema-report-participants"><strong>Broj učesnika</strong></label><input id="linktema-report-participants" name="action_report[participants]" type="number" min="0" value="<?php echo esc_attr($action_report['participants']); ?>"></p>
+                    <p><label for="linktema-report-same-actions"><strong>Broj istih akcija u godini</strong></label><input id="linktema-report-same-actions" name="action_report[same_actions]" type="number" min="0" value="<?php echo esc_attr($action_report['same_actions']); ?>"></p>
+                    <p class="linktema-report-full"><label for="linktema-report-description"><strong>Kratak opis ture</strong></label><textarea id="linktema-report-description" class="large-text" name="action_report[description]" rows="9"><?php echo esc_textarea($action_report['description']); ?></textarea></p>
+                </div>
+                <p class="submit"><button type="submit" class="button button-primary">Save</button> <button type="button" class="button" data-linktema-close-modal>Cancel</button></p>
             </form>
         </div>
     </div>
@@ -261,6 +293,7 @@
         }
         setupModal('linktema-trip-info-modal', 'linktema-open-trip-info');
         setupModal('linktema-cancellation-email-modal', 'linktema-open-cancellation-email', syncCancellationEmailState);
+        setupModal('linktema-action-report-modal', 'linktema-open-action-report');
     });
     </script>
 </div>

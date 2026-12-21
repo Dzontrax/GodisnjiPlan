@@ -2,7 +2,7 @@
 /**
  * Plugin Name: LinkTema Registrations
  * Description: Internal participant registration records for each activity.
- * Version: 0.3.19
+ * Version: 0.3.20
  * Author: LinkTema
  * Text Domain: linktema-prijave
  */

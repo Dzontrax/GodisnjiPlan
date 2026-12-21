@@ -15,6 +15,7 @@ final class LinkTema_Prijave_Admin {
         add_action('admin_post_linktema_send_deposit', [$this, 'send_deposit']);
         add_action('admin_post_linktema_send_trip_info', [$this, 'send_trip_info']);
         add_action('admin_post_linktema_send_cancellation_email', [$this, 'send_cancellation_email']);
+        add_action('admin_post_linktema_save_action_report', [$this, 'save_action_report']);
         add_action('admin_post_linktema_export_calculation', [$this, 'export_calculation']);
         add_action('admin_post_linktema_export_all_emails', [$this, 'export_all_emails']);
         add_action('admin_post_linktema_export_year_emails', [$this, 'export_year_emails']);
@@ -95,14 +96,23 @@ final class LinkTema_Prijave_Admin {
         if (get_post_meta($post_id, '_linktema_calculation_deleted', true)) return;
         global $wpdb;
         $table = LinkTema_Prijave_Database::calculations_table();
-        if ($wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE post_id = %d LIMIT 1", $post_id))) return;
+        $existing_id = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE post_id = %d LIMIT 1", $post_id));
+        if ($existing_id) {
+            $wpdb->update($table, [
+                'title' => $post->post_title ?: 'Nova akcija',
+                'action_date' => $this->action_date_for_post($post_id),
+                'end_date' => $this->action_end_date_for_post($post_id),
+            ], ['id' => $existing_id], ['%s', '%s', '%s'], ['%d']);
+            return;
+        }
         $wpdb->insert($table, [
             'post_id' => $post_id,
             'title' => $post->post_title ?: 'Nova akcija',
             'action_date' => $this->action_date_for_post($post_id),
+            'end_date' => $this->action_end_date_for_post($post_id),
             'created_at' => current_time('mysql'),
             'created_by' => get_current_user_id(),
-        ], ['%d', '%s', '%s', '%s', '%d']);
+        ], ['%d', '%s', '%s', '%s', '%s', '%d']);
     }
 
     public function delete_calculation_for_post($post_id) {
@@ -131,19 +141,23 @@ final class LinkTema_Prijave_Admin {
                     'post_id' => $post->ID,
                     'title' => $post->post_title ?: 'Nova akcija',
                     'action_date' => $this->action_date_for_post($post->ID),
+                    'end_date' => $this->action_end_date_for_post($post->ID),
                     'created_at' => current_time('mysql'),
                     'created_by' => get_current_user_id(),
-                ], ['%d', '%s', '%s', '%s', '%d']);
+                ], ['%d', '%s', '%s', '%s', '%s', '%d']);
             } else {
                 $wpdb->update($table, [
                     'title' => $post->post_title ?: 'Nova akcija',
                     'action_date' => $this->action_date_for_post($post->ID),
-                ], ['id' => $calculation_id], ['%s', '%s'], ['%d']);
+                    'end_date' => $this->action_end_date_for_post($post->ID),
+                ], ['id' => $calculation_id], ['%s', '%s', '%s'], ['%d']);
             }
         }
     }
 
     private function action_date_for_post($post_id) {
+        $exact_date = $this->date_field_value($post_id, 'action_date');
+        if ($exact_date) return $exact_date;
         $values = [];
         if (function_exists('get_field')) $values[] = get_field('hero_date', $post_id, false);
         $values[] = get_post_meta($post_id, 'hero_date', true);
@@ -206,6 +220,36 @@ final class LinkTema_Prijave_Admin {
         }
 
         return null;
+    }
+
+    private function action_end_date_for_post($post_id) {
+        return $this->date_field_value($post_id, 'action_end_date');
+    }
+
+    private function date_field_value($post_id, $field_name) {
+        $values = [];
+        if (function_exists('get_field')) $values[] = get_field($field_name, $post_id, false);
+        $values[] = get_post_meta($post_id, $field_name, true);
+        foreach ($values as $value) {
+            if (!is_scalar($value)) continue;
+            $value = trim((string) $value);
+            if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $value, $matches) && checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) {
+                return $matches[1] . '-' . $matches[2] . '-' . $matches[3];
+            }
+            if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $matches) && checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) {
+                return $value;
+            }
+        }
+        return null;
+    }
+
+    private function report_date_range($post_id, $fallback) {
+        $start = $this->action_date_for_post($post_id);
+        $end = $this->action_end_date_for_post($post_id);
+        if (!$start) return $fallback;
+        $start_label = wp_date('d.m.Y', strtotime($start));
+        if (!$end || $end === $start) return $start_label;
+        return $start_label . ' – ' . wp_date('d.m.Y', strtotime($end));
     }
 
     public function render_page() {
@@ -279,6 +323,7 @@ final class LinkTema_Prijave_Admin {
         $cancellation_email_sent = absint($_GET['cancellation_email_sent'] ?? 0);
         $cancellation_email_failed = absint($_GET['cancellation_email_failed'] ?? 0);
         $cancellation_email_notice = sanitize_key($_GET['cancellation_email_notice'] ?? '');
+        $action_report_notice = sanitize_key($_GET['action_report_notice'] ?? '');
         $trip_info_defaults = $this->trip_info_defaults($calculation->post_id);
         $trip_info = [
             'subject' => !empty($calculation->trip_info_subject) ? $calculation->trip_info_subject : $trip_info_defaults['subject'],
@@ -304,6 +349,7 @@ final class LinkTema_Prijave_Admin {
         ];
         $cancellation_email_recipients = $trip_info_recipients;
         $cancellation_email_recipient_count = count($cancellation_email_recipients);
+        $action_report = $this->action_report_data($calculation, $registrations);
         $ips_qr = $this->ips_qr_for_calculation($calculation, $deposit_amount, $settings);
         $needs_height_weight = $this->requires_height_weight($calculation->post_id);
         $summary_offset = $needs_height_weight ? '63%' : '57%';
@@ -613,6 +659,120 @@ final class LinkTema_Prijave_Admin {
             'cancellation_email_failed' => $failed,
         ], admin_url('admin.php')));
         exit;
+    }
+
+    public function save_action_report() {
+        $calculation_id = absint($_POST['calculation_id'] ?? 0);
+        if (!$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_save_action_report_' . $calculation_id);
+
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $calculation_id));
+        if (!$calculation || !current_user_can('edit_post', (int) $calculation->post_id)) wp_die('Kalkulacija ne postoji ili nemate dozvolu.');
+
+        $input = wp_unslash($_POST['action_report'] ?? []);
+        $report = [
+            'mountain' => sanitize_text_field($input['mountain'] ?? ''),
+            'action_name' => sanitize_text_field($input['action_name'] ?? ''),
+            'dates' => sanitize_text_field($input['dates'] ?? ''),
+            'departure' => sanitize_text_field($input['departure'] ?? ''),
+            'return' => sanitize_text_field($input['return'] ?? ''),
+            'max_altitude' => sanitize_text_field($input['max_altitude'] ?? ''),
+            'ascent' => sanitize_text_field($input['ascent'] ?? ''),
+            'descent' => sanitize_text_field($input['descent'] ?? ''),
+            'distance' => sanitize_text_field($input['distance'] ?? ''),
+            'participants' => absint($input['participants'] ?? 0),
+            'same_actions' => absint($input['same_actions'] ?? 0),
+            'description' => sanitize_textarea_field($input['description'] ?? ''),
+        ];
+        update_post_meta((int) $calculation->post_id, '_linktema_action_report', $report);
+
+        wp_safe_redirect(add_query_arg([
+            'page' => 'linktema-calculations',
+            'calculation_id' => $calculation_id,
+            'action_report_notice' => 'saved',
+        ], admin_url('admin.php')));
+        exit;
+    }
+
+    private function action_report_data($calculation, $registrations) {
+        $post_id = (int) $calculation->post_id;
+        $field_value = static function ($field_name) use ($post_id) {
+            $value = function_exists('get_field') ? get_field($field_name, $post_id, false) : null;
+            if ($value === null || $value === false || $value === '') $value = get_post_meta($post_id, $field_name, true);
+            return is_scalar($value) ? trim((string) $value) : '';
+        };
+        $report_dates = $this->report_date_range($post_id, $field_value('hero_date'));
+        $mountain = $field_value('mountain');
+        $action_name = html_entity_decode(wp_strip_all_tags(get_the_title($post_id)), ENT_QUOTES, get_bloginfo('charset'));
+        $defaults = [
+            'mountain' => $mountain,
+            'action_name' => $action_name,
+            'dates' => $report_dates,
+            'departure' => '',
+            'return' => '',
+            'max_altitude' => '',
+            'ascent' => '',
+            'descent' => '',
+            'distance' => '',
+            'participants' => count($registrations),
+            'same_actions' => $this->matching_action_count_for_year($calculation),
+            'description' => trim(html_entity_decode(wp_strip_all_tags((string) get_post_field('post_content', $post_id)), ENT_QUOTES, get_bloginfo('charset'))),
+        ];
+        $saved = get_post_meta($post_id, '_linktema_action_report', true);
+        if (!is_array($saved)) return $defaults;
+        foreach ($defaults as $key => $value) {
+            if (array_key_exists($key, $saved)) $defaults[$key] = $saved[$key];
+        }
+        // Planina uvek prati aktuelni ACF podatak sa akcije.
+        $defaults['mountain'] = $mountain;
+        $defaults['dates'] = $report_dates;
+        // Ukloni raniji automatski dodatak „Planina —” iz već sačuvanih izveštaja.
+        $legacy_suffix = ' — ' . $action_name;
+        if ($legacy_suffix !== '' && substr((string) $defaults['action_name'], -strlen($legacy_suffix)) === $legacy_suffix) {
+            $defaults['action_name'] = $action_name;
+        }
+        return $defaults;
+    }
+
+    private function matching_action_count_for_year($calculation) {
+        $year = absint(substr((string) $calculation->action_date, 0, 4));
+        if (!$year) $year = (int) current_time('Y');
+
+        $terms = wp_get_post_terms((int) $calculation->post_id, 'category', ['fields' => 'ids']);
+        if (is_wp_error($terms) || !$terms) return 0;
+
+        $root_term_ids = [];
+        foreach (array_map('absint', $terms) as $term_id) {
+            $ancestors = get_ancestors($term_id, 'category', 'taxonomy');
+            $root_term_ids[] = $ancestors ? absint(end($ancestors)) : $term_id;
+        }
+        $category_term_ids = [];
+        foreach (array_unique(array_filter($root_term_ids)) as $root_term_id) {
+            $category_term_ids[] = $root_term_id;
+            $children = get_term_children($root_term_id, 'category');
+            if (!is_wp_error($children)) $category_term_ids = array_merge($category_term_ids, array_map('absint', $children));
+        }
+        $category_term_ids = array_values(array_unique(array_filter($category_term_ids)));
+        if (!$category_term_ids) return 0;
+
+        global $wpdb;
+        $table = LinkTema_Prijave_Database::calculations_table();
+        $placeholders = implode(', ', array_fill(0, count($category_term_ids), '%d'));
+        $sql = "SELECT COUNT(DISTINCT calculations.id)
+            FROM {$table} AS calculations
+            INNER JOIN {$wpdb->posts} AS posts ON posts.ID = calculations.post_id
+            INNER JOIN {$wpdb->term_relationships} AS relationships ON relationships.object_id = posts.ID
+            INNER JOIN {$wpdb->term_taxonomy} AS taxonomy ON taxonomy.term_taxonomy_id = relationships.term_taxonomy_id
+            WHERE posts.post_status = 'archived'
+              AND calculations.is_cancelled = 0
+              AND calculations.action_date IS NOT NULL
+              AND YEAR(calculations.action_date) = %d
+              AND taxonomy.taxonomy = 'category'
+              AND taxonomy.term_id IN ({$placeholders})";
+        $count = (int) $wpdb->get_var($wpdb->prepare($sql, array_merge([$year], $category_term_ids)));
+        return $count;
     }
 
     private function cancellation_email_defaults($post_id) {

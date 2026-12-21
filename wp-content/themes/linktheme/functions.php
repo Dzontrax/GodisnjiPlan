@@ -136,6 +136,68 @@ add_action('edit_user_profile_update', 'tw_save_extra_user_fields');
 add_theme_support('title-tag');
 add_theme_support('post-thumbnails');
 
+/** Planina je zaseban podatak za izveštaj sa akcije; ne menja naslov samog WP posta. */
+function linktema_register_action_mountain_field() {
+    if (!function_exists('acf_add_local_field_group')) return;
+
+    acf_add_local_field_group([
+        'key' => 'group_linktema_action_report',
+        'title' => 'Izveštaj sa akcije',
+        'fields' => [[
+            'key' => 'field_linktema_action_mountain',
+            'label' => 'mountain',
+            'name' => 'mountain',
+            'type' => 'text',
+            'instructions' => 'npr. Šar planina.',
+            'required' => 1,
+            'wrapper' => ['width' => '50'],
+        ]],
+        'location' => [[[
+            'param' => 'post_type',
+            'operator' => '==',
+            'value' => 'post',
+        ]]],
+        'position' => 'normal',
+        'style' => 'default',
+        'active' => true,
+    ]);
+}
+add_action('acf/init', 'linktema_register_action_mountain_field');
+
+/** Upitnik uz stari datum, sa objašnjenjem na hover. */
+function linktema_hero_date_help_icon() {
+    ?>
+    <style>
+      .linktema-acf-help { position:relative; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:5px; border-radius:50%; background:#2271b1; color:#fff; cursor:help; font-size:11px; font-weight:700; line-height:1; vertical-align:middle; }
+      .linktema-acf-help::after { position:absolute; z-index:100; bottom:calc(100% + 7px); left:50%; width:260px; padding:8px 10px; border-radius:4px; background:#1d2327; color:#fff; content:attr(data-tooltip); font-size:12px; font-weight:400; line-height:1.35; opacity:0; pointer-events:none; transform:translate(-50%, 4px); transition:opacity .15s ease, transform .15s ease; visibility:hidden; }
+      .linktema-acf-help:hover::after { opacity:1; transform:translate(-50%, 0); visibility:visible; }
+    </style>
+    <script>
+      jQuery(function ($) {
+        function addHeroDateHelp() {
+          $('.acf-field[data-name="hero_date"] > .acf-label label').each(function () {
+            if ($(this).find('.linktema-acf-help').length) return;
+            $('<span class="linktema-acf-help" data-tooltip="Ovo je tekst za prikaz na sajtu (npr. 02–04.10). Za statistiku i izveštaj koriste se Datum održavanja i Datum završetka.">?</span>').appendTo(this);
+          });
+        }
+        addHeroDateHelp();
+        if (window.acf) acf.addAction('append', addHeroDateHelp);
+      });
+    </script>
+    <?php
+}
+add_action('acf/input/admin_footer', 'linktema_hero_date_help_icon');
+
+/** Jasnija ACF poruka kada obavezna Planina nije uneta. */
+function linktema_validate_mountain_field($valid, $value) {
+    $is_empty = is_array($value) ? empty($value) : trim((string) $value) === '';
+    if ($is_empty) {
+        return 'Planina je obavezna jer se koristi za izveštaj sa akcije i statistiku.';
+    }
+    return $valid;
+}
+add_filter('acf/validate_value/name=mountain', 'linktema_validate_mountain_field', 20, 2);
+
 /** Osnovna cena akcije se unosi bez doplate za naš prevoz. */
 function linktema_label_total_cost_as_base_price($field) {
     $field['label'] = 'Ukupni troškovi';

@@ -58,7 +58,17 @@
                   font-weight="800"
                   fill="#FFFFFF"
                   font-family="Raleway, Arial, sans-serif">
-              <?php echo esc_html(date('Y')); ?>
+              <?php
+                $header_year = wp_date('Y');
+                foreach (['action_date', 'action_end_date'] as $date_field) {
+                  $date_value = function_exists('get_field') ? get_field($date_field, get_the_ID(), false) : get_post_meta(get_the_ID(), $date_field, true);
+                  if (is_scalar($date_value) && preg_match('/^(\d{4})/', trim((string) $date_value), $matches)) {
+                    $header_year = $matches[1];
+                    break;
+                  }
+                }
+                echo esc_html($header_year);
+              ?>
             </text>
           </svg>
 		</div>

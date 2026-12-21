@@ -101,6 +101,34 @@
   width: 100%;
   max-width: none;
 }
+.linktema-action-report-dialog {
+  width: min(900px, 100%);
+}
+.linktema-report-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+.linktema-report-fields p {
+  margin: 0;
+}
+.linktema-report-fields label {
+  display: block;
+  margin-bottom: 5px;
+}
+.linktema-report-fields input,
+.linktema-report-fields textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+.linktema-report-full {
+  grid-column: 1 / -1;
+}
+@media (max-width: 600px) {
+  .linktema-report-fields {
+    grid-template-columns: 1fr;
+  }
+}
 .linktema-trip-info-recipients {
   max-height: 150px;
   margin: 0 0 18px;
