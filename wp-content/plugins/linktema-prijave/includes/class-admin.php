@@ -774,10 +774,18 @@ final class LinkTema_Prijave_Admin {
             ]],
         ]);
         $count = 0;
+        $today = wp_date('Y-m-d');
         foreach ($post_ids as $post_id) {
             if (get_post_meta($post_id, '_linktema_is_cancelled', true) === '1') continue;
             $action_date = $this->action_date_for_post((int) $post_id);
-            if ($action_date && absint(substr($action_date, 0, 4)) === $year) $count++;
+            if (!$action_date || absint(substr($action_date, 0, 4)) !== $year) continue;
+
+            // Ako postoji završni datum, akcija je završena tek tada.
+            // Planirane i akcije koje još traju ne ulaze u broj izvedenih akcija.
+            $completion_date = $this->action_end_date_for_post((int) $post_id) ?: $action_date;
+            if ($completion_date >= $today) continue;
+
+            $count++;
         }
         return $count;
     }
