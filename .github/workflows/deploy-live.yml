@@ -6,6 +6,7 @@ on:
     paths:
       - 'wp-content/themes/linktheme/**'
       - 'wp-content/plugins/linktema-prijave/**'
+      - 'wp-content/plugins/linktema-plan-migration/**'
       - '.github/workflows/deploy-live.yml'
   workflow_dispatch:
 
@@ -50,6 +51,22 @@ jobs:
           local-dir: ./wp-content/plugins/linktema-prijave/
           server-dir: /htdocs/wp-content/plugins/linktema-prijave/
           state-name: .ftp-deploy-linktema-prijave.json
+          dangerous-clean-slate: false
+          timeout: 120000
+          exclude: |
+            **/.DS_Store
+
+      - name: Upload LinkTema plan migration plugin
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ftpupload.net
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./wp-content/plugins/linktema-plan-migration/
+          server-dir: /htdocs/wp-content/plugins/linktema-plan-migration/
+          state-name: .ftp-deploy-linktema-plan-migration.json
           dangerous-clean-slate: false
           timeout: 120000
           exclude: |
