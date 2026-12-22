@@ -1,6 +1,6 @@
 <?php defined('ABSPATH') || exit;
 
-$report_guide_ids = get_post_meta((int) $calculation->post_id, '_linktema_plan_guide_ids', true);
+$report_guide_ids = function_exists('linktema_plan_guide_ids') ? linktema_plan_guide_ids((int) $calculation->post_id) : get_post_meta((int) $calculation->post_id, '_linktema_plan_guide_ids', true);
 $report_guide_ids = is_array($report_guide_ids) ? array_values(array_filter(array_map('absint', $report_guide_ids))) : [];
 if (!$report_guide_ids) {
     $report_guide_ids = [(int) get_post_field('post_author', (int) $calculation->post_id)];

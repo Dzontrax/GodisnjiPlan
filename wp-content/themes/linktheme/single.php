@@ -200,16 +200,10 @@
             <hr class="tw-hr">
 
             <?php
-              $author_id = (int) get_post_field('post_author', $post_id);
               $guides = [];
 
-              // Vodiče biraš čekboksom na samoj akciji.
-              $has_saved_selection = metadata_exists('post', $post_id, '_linktema_plan_guide_ids');
-              $selected_guide_ids = get_post_meta($post_id, '_linktema_plan_guide_ids', true);
-              $selected_guide_ids = is_array($selected_guide_ids) ? array_map('absint', $selected_guide_ids) : [];
-              if (!$has_saved_selection) {
-                $selected_guide_ids = $author_id > 0 ? [$author_id] : [];
-              }
+              // Čekboksom biraš koliko vodiča prikazuješ; autor je uvek prvi.
+              $selected_guide_ids = function_exists('linktema_plan_guide_ids') ? linktema_plan_guide_ids($post_id) : [];
               foreach ($selected_guide_ids as $guide_id) {
                 $guide = get_userdata($guide_id);
                 if ($guide instanceof WP_User) {

@@ -166,12 +166,12 @@ function linktema_action_dates_label($post_id) {
     return $start->format('d.m.Y') . '-' . $end->format('d.m.Y');
 }
 
-/** Godina plana je godina prve naredne objavljene akcije. */
+/** Godina plana je godina prve naredne akcije, i dok je ona još u pripremi. */
 function linktema_front_plan_year() {
     $today = (int) wp_date('Ymd');
     $post_ids = get_posts([
         'post_type'      => 'post',
-        'post_status'    => 'publish',
+        'post_status'    => ['publish', 'future', 'draft', 'pending', 'private'],
         'posts_per_page' => 1,
         'fields'         => 'ids',
         'meta_key'       => 'action_date',
@@ -338,6 +338,24 @@ function linktema_save_total_cost_currency($post_id) {
 }
 add_action('save_post_post', 'linktema_save_total_cost_currency', 25);
 
+/** Vrati vodiče akcije, sa aktuelnim autorom posta uvek na prvom mestu. */
+function linktema_plan_guide_ids($post_id) {
+    $post_id = absint($post_id);
+    $author_id = $post_id ? (int) get_post_field('post_author', $post_id) : 0;
+    $guide_ids = get_post_meta($post_id, '_linktema_plan_guide_ids', true);
+    $guide_ids = is_array($guide_ids) ? array_map('absint', $guide_ids) : [];
+    $guide_ids = array_values(array_unique(array_filter($guide_ids, static function ($user_id) {
+        return $user_id > 0 && get_userdata($user_id) instanceof WP_User;
+    })));
+
+    if ($author_id > 0 && get_userdata($author_id) instanceof WP_User) {
+        $guide_ids = array_values(array_diff($guide_ids, [$author_id]));
+        array_unshift($guide_ids, $author_id);
+    }
+
+    return $guide_ids;
+}
+
 /**
  * Izbor vodiča koji se prikazuju u planu pojedinačne akcije.
  */
@@ -355,19 +373,13 @@ add_action('add_meta_boxes_post', 'linktema_add_plan_guides_metabox');
 
 function linktema_render_plan_guides_metabox($post) {
     wp_nonce_field('linktema_save_plan_guides', 'linktema_plan_guides_nonce');
-    $has_saved_selection = metadata_exists('post', $post->ID, '_linktema_plan_guide_ids');
-    $selected = get_post_meta($post->ID, '_linktema_plan_guide_ids', true);
-    $selected = is_array($selected) ? array_map('absint', $selected) : [];
+    $selected = linktema_plan_guide_ids($post->ID);
     $users = get_users([
         'orderby' => 'display_name',
         'order'   => 'ASC',
     ]);
-    // Dok akcija još nema sačuvan izbor, podrazumevano je označen samo autor.
-    if (!$has_saved_selection) {
-        $selected = $post->post_author ? [(int) $post->post_author] : [];
-    }
     ?>
-    <p class="description">Označi vodiče koji treba da se prikažu u planu.</p>
+    <p class="description">Označi vodiče koji treba da se prikažu u planu. Autor posta je uvek prvi vodič.</p>
     <?php foreach ($users as $user) : ?>
         <p><label><input type="checkbox" name="linktema_plan_guide_ids[]" value="<?php echo esc_attr($user->ID); ?>" <?php checked(in_array((int) $user->ID, $selected, true)); ?>> <?php echo esc_html($user->display_name); ?></label></p>
     <?php endforeach;
@@ -382,6 +394,12 @@ function linktema_save_plan_guides($post_id) {
     $guide_ids = array_values(array_unique(array_filter($guide_ids, static function ($user_id) {
         return $user_id > 0 && get_userdata($user_id) instanceof WP_User;
     })));
+
+    $author_id = (int) get_post_field('post_author', $post_id);
+    if ($author_id > 0 && get_userdata($author_id) instanceof WP_User) {
+        $guide_ids = array_values(array_diff($guide_ids, [$author_id]));
+        array_unshift($guide_ids, $author_id);
+    }
 
     update_post_meta($post_id, '_linktema_plan_guide_ids', $guide_ids);
 }
