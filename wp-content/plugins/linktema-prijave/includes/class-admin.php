@@ -359,9 +359,9 @@ final class LinkTema_Prijave_Admin {
         $fuel_cost = ((float) $calculation->estimated_distance / 100) * (float) $settings['van_consumption'] * (float) $settings['fuel_price'];
         $transport_cost_estimate = $fuel_cost + (float) $calculation->toll_cost;
         $full_transport_price = (float) $calculation->estimated_distance * (float) $settings['van_cost_per_km'];
-        $transport_profit = $full_transport_price - $transport_cost_estimate;
         $calculated_transport_surcharge = round($full_transport_price / 6, 2);
         if (empty($calculation->transport_surcharge_is_manual)) $transport_surcharge = $calculated_transport_surcharge;
+        $transport_profit = ($transport_surcharge * 6) - $transport_cost_estimate;
         foreach ($registrations as $registration) {
             $total_price += $base_price + ($registration->transport === 'nas_prevoz' ? $transport_surcharge : 0);
             $van_passengers += $registration->transport === 'nas_prevoz' ? 1 : 0;
