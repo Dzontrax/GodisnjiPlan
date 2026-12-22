@@ -14,3 +14,5 @@
 /wp-content/plugins/*
 !/wp-content/plugins/linktema-prijave/
 !/wp-content/plugins/linktema-prijave/**
+!/wp-content/plugins/linktema-plan-migration/
+!/wp-content/plugins/linktema-plan-migration/**
