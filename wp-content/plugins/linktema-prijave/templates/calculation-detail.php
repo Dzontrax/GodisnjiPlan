@@ -77,7 +77,7 @@ if ($report_guide instanceof WP_User) {
             <div class="description linktema-transport-cost-estimate" data-consumption="<?php echo esc_attr((float) $settings['van_consumption']); ?>" data-fuel-price="<?php echo esc_attr((float) $settings['fuel_price']); ?>" data-cost-per-km="<?php echo esc_attr((float) $settings['van_cost_per_km']); ?>">
                 <div><strong>Trošak prevoza:</strong> <span id="linktema-transport-cost-total"><?php echo esc_html($this->money_label($transport_cost_estimate)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Procenjena kilometraža iz ove kalkulacije × potrošnja i cena goriva iz Podešavanja → Prevoz, plus putarina iz ove kalkulacije." aria-label="Pomoć">?</span></div>
                 <div><strong>Puna cena:</strong> <span id="linktema-transport-full-price"><?php echo esc_html($this->money_label($full_transport_price)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Procenjena kilometraža iz ove kalkulacije × cena po kilometru iz Podešavanja → Prevoz." aria-label="Pomoć">?</span></div>
-                <div><strong>Razlika (profit):</strong> <span id="linktema-transport-profit"><?php echo esc_html($this->money_label($transport_profit)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Puna cena minus trošak prevoza." aria-label="Pomoć">?</span></div>
+                <div><strong>Razlika (profit):</strong> <span id="linktema-transport-profit"><?php echo esc_html($this->money_label($transport_profit)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Ukupno naplaćena doplata za prevoz (doplata × 6) minus trošak prevoza. Kada je doplata automatska, jednaka je punoj ceni prevoza podeljenoj na 6." aria-label="Pomoć">?</span></div>
             </div>
             </details>
             <?php if ($ips_qr['image']) : ?>
@@ -247,9 +247,6 @@ if ($report_guide instanceof WP_User) {
                 var distance = number(distanceInput.value) * costPerKm;
                 var toll = number(tollInput.value);
                 var transportCost = fuel + toll;
-                total.textContent = label(transportCost);
-                fullPrice.textContent = label(distance);
-                profit.textContent = label(distance - transportCost);
                 if (surchargeInput && (!surchargeIsManualInput || surchargeIsManualInput.value !== '1' || resetSurcharge)) {
                     applyingSurcharge = true;
                     surchargeInput.value = (distance / 6).toFixed(2);
@@ -257,11 +254,18 @@ if ($report_guide instanceof WP_User) {
                     applyingSurcharge = false;
                     if (surchargeIsManualInput) surchargeIsManualInput.value = '0';
                 }
+                var transportRevenue = surchargeInput ? number(surchargeInput.value) * 6 : distance;
+                total.textContent = label(transportCost);
+                fullPrice.textContent = label(distance);
+                profit.textContent = label(transportRevenue - transportCost);
             };
             distanceInput.addEventListener('input', function () { updateTransportEstimate(true); });
             tollInput.addEventListener('input', function () { updateTransportEstimate(false); });
             if (surchargeInput && surchargeIsManualInput) surchargeInput.addEventListener('input', function () {
-                if (!applyingSurcharge) surchargeIsManualInput.value = '1';
+                if (!applyingSurcharge) {
+                    surchargeIsManualInput.value = '1';
+                    updateTransportEstimate(false);
+                }
             });
         }
         var cancelledCheckbox = document.getElementById('linktema-is-cancelled');
