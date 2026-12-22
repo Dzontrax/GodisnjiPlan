@@ -23,7 +23,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      - name: Upload theme and plugin to live site
+      - name: Upload LinkTema theme
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
           server: ftpupload.net
@@ -31,12 +31,26 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
           port: 21
-          local-dir: ./
-          server-dir: /htdocs/
+          local-dir: ./wp-content/themes/linktheme/
+          server-dir: /htdocs/wp-content/themes/linktheme/
+          state-name: .ftp-deploy-linktheme.json
           dangerous-clean-slate: false
+          timeout: 120000
           exclude: |
-            **/.git*
-            **/.github/**
             **/.DS_Store
-            .gitignore
-            **/.ftp-deploy-sync-state.json
+
+      - name: Upload LinkTema registrations plugin
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ftpupload.net
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./wp-content/plugins/linktema-prijave/
+          server-dir: /htdocs/wp-content/plugins/linktema-prijave/
+          state-name: .ftp-deploy-linktema-prijave.json
+          dangerous-clean-slate: false
+          timeout: 120000
+          exclude: |
+            **/.DS_Store
