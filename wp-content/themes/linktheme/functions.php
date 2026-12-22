@@ -166,6 +166,29 @@ function linktema_action_dates_label($post_id) {
     return $start->format('d.m.Y') . '-' . $end->format('d.m.Y');
 }
 
+/** Prikaži početni datum akcije direktno u WordPress listi postova. */
+function linktema_add_action_date_admin_column($columns) {
+    $updated = [];
+    foreach ($columns as $key => $label) {
+        $updated[$key] = $label;
+        if ($key === 'title') $updated['linktema_action_date'] = 'Datum održavanja';
+    }
+    return $updated;
+}
+add_filter('manage_post_posts_columns', 'linktema_add_action_date_admin_column');
+
+function linktema_render_action_date_admin_column($column, $post_id) {
+    if ($column !== 'linktema_action_date') return;
+    $date = linktema_action_date_object($post_id, 'action_date');
+    if ($date) {
+        echo esc_html($date->format('d.m.Y'));
+        return;
+    }
+    // Rezerva za starije akcije koje još koriste tekstualni hero_date.
+    echo esc_html(tw_meta($post_id, 'hero_date') ?: '—');
+}
+add_action('manage_post_posts_custom_column', 'linktema_render_action_date_admin_column', 10, 2);
+
 /** Godina plana je godina prve naredne akcije, i dok je ona još u pripremi. */
 function linktema_front_plan_year() {
     $today = (int) wp_date('Ymd');
