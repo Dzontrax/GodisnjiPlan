@@ -366,7 +366,8 @@
   white-space: nowrap;
   vertical-align: middle !important;
 }
-.linktema-send-deposit {
+.linktema-send-deposit,
+.linktema-send-risk {
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
@@ -382,7 +383,8 @@
   line-height: 1 !important;
   text-decoration: none;
 }
-.linktema-send-deposit .dashicons {
+.linktema-send-deposit .dashicons,
+.linktema-send-risk .dashicons {
   width: 14px;
   height: 14px;
   font-size: 14px;
@@ -395,6 +397,48 @@
   font-weight: 600;
   font-size: 11px;
   margin-right: 6px;
+}
+.linktema-risk-sent {
+  display: inline-flex;
+  align-items: center;
+  color: #008a20;
+  font-weight: 600;
+  font-size: 11px;
+  margin-right: 6px;
+}
+button.linktema-risk-sent {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.linktema-risk-sent .dashicons {
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  line-height: 20px;
+}
+.linktema-risk-pending {
+  display: inline-flex;
+  align-items: center;
+  color: #996800;
+  margin-right: 6px;
+}
+.linktema-risk-pending .dashicons {
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  line-height: 20px;
+}
+.linktema-risk-pdf-dialog {
+  width: min(1000px, 100%);
+}
+#linktema-risk-pdf-preview {
+  display: block;
+  width: 100%;
+  height: min(68vh, 760px);
+  border: 1px solid #c3c4c7;
+  background: #f6f7f7;
 }
 .linktema-deposit-sent .dashicons {
   width: 20px;

@@ -13,6 +13,10 @@ final class LinkTema_Prijave_Admin {
         add_action('admin_post_linktema_bulk_delete_calculations', [$this, 'bulk_delete_calculations']);
         add_action('admin_post_linktema_delete_registration', [$this, 'delete_registration']);
         add_action('admin_post_linktema_send_deposit', [$this, 'send_deposit']);
+        add_action('admin_post_linktema_send_risk_statement', [$this, 'send_risk_statement']);
+        add_action('admin_post_linktema_reset_risk_statement', [$this, 'reset_risk_statement']);
+        add_action('admin_post_linktema_view_risk_statement', [$this, 'view_risk_statement_pdf']);
+        add_action('admin_post_linktema_download_risk_statement', [$this, 'download_risk_statement_pdf']);
         add_action('admin_post_linktema_send_trip_info', [$this, 'send_trip_info']);
         add_action('admin_post_linktema_send_cancellation_email', [$this, 'send_cancellation_email']);
         add_action('admin_post_linktema_save_action_report', [$this, 'save_action_report']);
@@ -21,13 +25,45 @@ final class LinkTema_Prijave_Admin {
         add_action('admin_post_linktema_export_year_emails', [$this, 'export_year_emails']);
         add_action('admin_post_linktema_save_email_settings', [$this, 'save_email_settings']);
         add_action('admin_post_linktema_send_test_email', [$this, 'send_test_email']);
+        add_action('linktema_prijave_cleanup_risk_data', [$this, 'cleanup_expired_risk_data']);
+        add_action('template_redirect', [$this, 'render_risk_statement_form'], 1);
         add_action('save_post_post', [$this, 'ensure_calculation_for_post'], 30, 2);
         add_action('before_delete_post', [$this, 'delete_calculation_for_post']);
+
+        if (!wp_next_scheduled('linktema_prijave_cleanup_risk_data')) {
+            wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', 'linktema_prijave_cleanup_risk_data');
+        }
     }
 
     public function register_menu() {
         add_menu_page('Kalkulacije', 'Kalkulacije', 'edit_posts', 'linktema-calculations', [$this, 'render_page'], 'dashicons-clipboard', 25);
         add_submenu_page('linktema-calculations', 'Podešavanja prijava', 'Podešavanja', 'edit_posts', 'linktema-prijave-settings', [$this, 'render_settings_page']);
+    }
+
+    public function cleanup_expired_risk_data() {
+        global $wpdb;
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $cutoff = wp_date('Y-m-d', current_time('timestamp') - (10 * DAY_IN_SECONDS));
+        $calculation_ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT id FROM {$calculations} WHERE COALESCE(end_date, action_date) IS NOT NULL AND COALESCE(end_date, action_date) <= %s",
+            $cutoff
+        ));
+        if (!$calculation_ids) return;
+
+        foreach (array_map('absint', $calculation_ids) as $calculation_id) {
+            $wpdb->update($registrations, [
+                'risk_statement_sent_at' => null,
+                'risk_statement_token_hash' => '',
+                'risk_statement_accepted_at' => null,
+                'risk_identifier_type' => '',
+                'risk_identifier_value' => '',
+                'risk_ice_contact' => '',
+                'risk_signer_name' => '',
+                'risk_document_version' => '',
+                'risk_document_hash' => '',
+            ], ['calculation_id' => $calculation_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
+        }
     }
 
     public function enqueue_assets($hook) {
@@ -86,7 +122,7 @@ final class LinkTema_Prijave_Admin {
         $host = wp_parse_url(home_url(), PHP_URL_HOST);
         $from = 'noreply@' . preg_replace('/^www\./', '', (string) $host);
         $headers = ['From: ' . $settings['sender_name'] . ' <' . $from . '>'];
-        $sent = wp_mail($to, 'Test mejl — LinkTema prijava', "Ovo je probni mejl iz LinkTema Prijave plugina.\n\nAko ga vidiš, WordPress je uspešno predao mejl serveru.", $headers);
+        $sent = wp_mail($to, 'Test mejl — EST prijave', "Ovo je probni mejl iz sistema EST prijava.\n\nAko ga vidiš, WordPress je uspešno predao mejl serveru.", $headers);
         wp_safe_redirect(admin_url('admin.php?page=linktema-prijave-settings&linktema_notice=' . ($sent ? 'test-sent' : 'test-failed')));
         exit;
     }
@@ -316,6 +352,7 @@ final class LinkTema_Prijave_Admin {
         $settings = $this->email_settings();
         $deposit_amount = (float) $calculation->deposit_amount ?: (float) $settings['deposit_amount'];
         $deposit_notice = sanitize_key($_GET['deposit_notice'] ?? '');
+        $risk_statement_notice = sanitize_key($_GET['risk_statement_notice'] ?? '');
         $cancellation_notice = sanitize_key($_GET['cancellation_notice'] ?? '');
         $trip_info_sent = absint($_GET['trip_info_sent'] ?? 0);
         $trip_info_failed = absint($_GET['trip_info_failed'] ?? 0);
@@ -498,27 +535,145 @@ final class LinkTema_Prijave_Admin {
         if (!$amount || !$settings['recipient_name'] || !$settings['account_number']) {
             $this->redirect_to_calculation($calculation_id, 'missing-payment-settings');
         }
-        $reference = 'LT-' . $calculation_id . '-' . $registration_id;
-        //$name = trim($registration->first_name . ' ' . $registration->last_name); 
+        $payment_purpose = 'Akontacija ' . get_the_title($calculation->post_id);
         $body = "Zdravo" . ($registration->first_name ? ' ' . trim($registration->first_name) : '') . ",\n\n";
         $body .= $settings['confirmation_text'] . "\n\n";
         $body .= "Akontacija za akciju: " . get_the_title($calculation->post_id) . "\n";
         $body .= "Iznos akontacije: " . $this->money_label($amount) . " RSD\n";
         $body .= "Primalac: " . $settings['recipient_name'] . "\n";
         $body .= "Broj tekućeg računa: " . $settings['account_number'] . "\n";
-        $body .= "Svrha uplate: " . $reference . "\n";
+        $body .= "Svrha uplate: " . $payment_purpose . "\n";
         if ($settings['contact_phone']) $body .= "\nKontakt telefon: " . $settings['contact_phone'];
         $qr = $this->ips_qr_for_calculation($calculation, $amount, $settings);
-        $qr_url = $qr['image'] ? $this->store_ips_qr_image($qr['image'], $calculation_id, $amount) : '';
         $html_body = nl2br(esc_html($body));
-        if ($qr_url) {
-            $html_body .= '<p><img src="' . esc_url($qr_url) . '" width="180" height="180" alt="NBS IPS QR za akontaciju"><br><strong>NBS IPS QR</strong></p>';
+        $qr_cid = '';
+        if ($qr['image']) {
+            $qr_cid = 'linktema-ips-' . $calculation_id . '-' . $registration_id;
+            $html_body .= '<p><img src="cid:' . esc_attr($qr_cid) . '" width="180" height="180" alt="NBS IPS QR za akontaciju"><br><strong>NBS IPS QR</strong></p>';
         }
         $headers = ['Content-Type: text/html; charset=UTF-8'];
         if ($settings['notification_email']) $headers[] = 'Reply-To: ' . $settings['notification_email'];
+        $inline_qr = null;
+        if ($qr_cid) {
+            $inline_qr = static function ($phpmailer) use ($qr, $qr_cid) {
+                $phpmailer->addStringEmbeddedImage(base64_decode($qr['image']), $qr_cid, 'nbs-ips-qr.png', 'base64', 'image/png');
+            };
+            add_action('phpmailer_init', $inline_qr);
+        }
         $sent = wp_mail($registration->email, 'Akontacija — ' . get_the_title($calculation->post_id), $html_body, $headers);
+        if ($inline_qr) remove_action('phpmailer_init', $inline_qr);
         if ($sent) $wpdb->update($registrations, ['deposit_sent_at' => current_time('mysql')], ['id' => $registration_id], ['%s'], ['%d']);
         $this->redirect_to_calculation($calculation_id, $sent ? 'sent' : 'failed');
+    }
+
+    public function send_risk_statement() {
+        $registration_id = absint($_GET['registration_id'] ?? 0);
+        $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if (!$registration_id || !$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_send_risk_statement_' . $registration_id);
+
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $calculation_id));
+        $registration = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$registrations} WHERE id = %d AND calculation_id = %d", $registration_id, $calculation_id));
+        if (!$calculation || !$registration) wp_die('Učesnik ili kalkulacija ne postoje.');
+        if (!current_user_can('edit_post', (int) $calculation->post_id)) wp_die('Nemate dozvolu za ovu radnju.');
+        if (!$registration->email) $this->redirect_to_calculation($calculation_id, 'risk-missing-email');
+
+        if (!empty($registration->risk_statement_accepted_at)) {
+            $sent = $this->send_risk_statement_confirmation($calculation, $registration);
+            $notice = $sent ? 'pdf-resent' : 'failed';
+        } else {
+            $token = bin2hex(random_bytes(32));
+            $wpdb->update($registrations, [
+                'risk_statement_token_hash' => hash('sha256', $token),
+                'risk_statement_sent_at' => current_time('mysql'),
+            ], ['id' => $registration_id], ['%s', '%s'], ['%d']);
+            $sent = $this->send_risk_statement_link($calculation, $registration, $token);
+            $notice = $sent ? 'sent' : 'failed';
+        }
+        wp_safe_redirect(add_query_arg([
+            'page' => 'linktema-calculations',
+            'calculation_id' => $calculation_id,
+            'risk_statement_notice' => $notice,
+        ], admin_url('admin.php')));
+        exit;
+    }
+
+    public function reset_risk_statement() {
+        $registration_id = absint($_GET['registration_id'] ?? 0);
+        $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if (!$registration_id || !$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_reset_risk_statement_' . $registration_id);
+
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $calculation_id));
+        $registration = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$registrations} WHERE id = %d AND calculation_id = %d", $registration_id, $calculation_id));
+        if (!$calculation || !$registration) wp_die('Učesnik ili kalkulacija ne postoje.');
+        if (!current_user_can('edit_post', (int) $calculation->post_id)) wp_die('Nemate dozvolu za ovu radnju.');
+        if (!$registration->email) $this->redirect_to_calculation($calculation_id, 'risk-missing-email');
+
+        $token = bin2hex(random_bytes(32));
+        $wpdb->update($registrations, [
+            'risk_statement_sent_at' => current_time('mysql'),
+            'risk_statement_token_hash' => hash('sha256', $token),
+            'risk_statement_accepted_at' => null,
+            'risk_identifier_type' => '',
+            'risk_identifier_value' => '',
+            'risk_ice_contact' => '',
+            'risk_signer_name' => '',
+            'risk_document_version' => '',
+            'risk_document_hash' => '',
+        ], ['id' => $registration_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
+        $sent = $this->send_risk_statement_link($calculation, $registration, $token);
+        wp_safe_redirect(add_query_arg([
+            'page' => 'linktema-calculations',
+            'calculation_id' => $calculation_id,
+            'risk_statement_notice' => $sent ? 'form-resent' : 'failed',
+        ], admin_url('admin.php')));
+        exit;
+    }
+
+    public function view_risk_statement_pdf() {
+        $this->serve_risk_statement_pdf(false);
+    }
+
+    public function download_risk_statement_pdf() {
+        $this->serve_risk_statement_pdf(true);
+    }
+
+    private function serve_risk_statement_pdf($download) {
+        $registration_id = absint($_GET['registration_id'] ?? 0);
+        $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if (!$registration_id || !$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_risk_statement_pdf_' . $registration_id);
+        global $wpdb;
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registration = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$registrations} WHERE id = %d AND calculation_id = %d", $registration_id, $calculation_id));
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $calculation_id));
+        if (!$registration || !$calculation || empty($registration->risk_statement_accepted_at)) wp_die('Prihvaćena izjava nije pronađena.');
+        if (!current_user_can('edit_post', (int) $calculation->post_id)) wp_die('Nemate dozvolu za ovu radnju.');
+
+        $document = $this->risk_statement_document_data($calculation, $registration, [
+            'identifier_type' => $registration->risk_identifier_type,
+            'identifier_value' => $registration->risk_identifier_value,
+            'ice_contact' => $registration->risk_ice_contact,
+            'signer_name' => $registration->risk_signer_name,
+            'accepted_at' => $registration->risk_statement_accepted_at,
+        ]);
+        $pdf = $this->risk_statement_pdf($document, $registration->risk_document_hash ?: $this->risk_statement_document_hash($document));
+        if ($pdf === '') wp_die('PDF trenutno nije moguće generisati.');
+        $filename = sanitize_file_name('izjava-o-rizicima-' . $registration->first_name . '-' . $registration->last_name . '.pdf');
+        nocache_headers();
+        header('Content-Type: application/pdf');
+        header('Content-Length: ' . strlen($pdf));
+        header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="' . $filename . '"');
+        echo $pdf;
+        exit;
     }
 
     public function send_trip_info() {
@@ -790,6 +945,207 @@ final class LinkTema_Prijave_Admin {
         return $count;
     }
 
+    public function render_risk_statement_form() {
+        $token = isset($_REQUEST['est_risk']) ? strtolower((string) wp_unslash($_REQUEST['est_risk'])) : (isset($_REQUEST['linktema_risk']) ? strtolower((string) wp_unslash($_REQUEST['linktema_risk'])) : '');
+        if ($token === '') return;
+        nocache_headers();
+        if (!preg_match('/^[a-f0-9]{64}$/', $token)) $this->render_risk_statement_error(404, 'Link za izjavu nije važeći.');
+
+        global $wpdb;
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registration = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$registrations} WHERE risk_statement_token_hash = %s", hash('sha256', $token)));
+        if (!$registration) $this->render_risk_statement_error(404, 'Link za izjavu nije pronađen ili više nije aktivan.');
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $registration->calculation_id));
+        if (!$calculation) $this->render_risk_statement_error(404, 'Akcija nije pronađena.');
+
+        $notice = '';
+        $error = '';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($registration->risk_statement_accepted_at)) {
+            check_admin_referer('linktema_accept_risk_statement_' . $token);
+            $input = wp_unslash($_POST['risk_statement'] ?? []);
+            $identifier_type = sanitize_key($input['identifier_type'] ?? '');
+            $identifier_value = sanitize_text_field($input['identifier_value'] ?? '');
+            $ice_contact = sanitize_text_field($input['ice_contact'] ?? '');
+            $signer_name = sanitize_text_field($input['signer_name'] ?? '');
+            if (!in_array($identifier_type, ['pss_card', 'id_card'], true) || $identifier_value === '' || $ice_contact === '' || $signer_name === '' || empty($input['accepted'])) {
+                $error = 'Popuni sva polja i potvrdi da prihvataš izjavu.';
+            } else {
+                $accepted_at = current_time('mysql');
+                $document = $this->risk_statement_document_data($calculation, $registration, compact('identifier_type', 'identifier_value', 'ice_contact', 'signer_name', 'accepted_at'));
+                $document_hash = $this->risk_statement_document_hash($document);
+                $wpdb->update($registrations, [
+                    'risk_statement_accepted_at' => $accepted_at,
+                    'risk_identifier_type' => $identifier_type,
+                    'risk_identifier_value' => $identifier_value,
+                    'risk_ice_contact' => $ice_contact,
+                    'risk_signer_name' => $signer_name,
+                    'risk_document_version' => $document['version'],
+                    'risk_document_hash' => $document_hash,
+                ], ['id' => $registration->id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
+                $registration->risk_statement_accepted_at = $accepted_at;
+                $registration->risk_identifier_type = $identifier_type;
+                $registration->risk_identifier_value = $identifier_value;
+                $registration->risk_ice_contact = $ice_contact;
+                $registration->risk_signer_name = $signer_name;
+                $registration->risk_document_version = $document['version'];
+                $registration->risk_document_hash = $document_hash;
+                $notice = $this->send_risk_statement_confirmation($calculation, $registration) ? 'Izjava je prihvaćena. Potvrda sa PDF dokumentom poslata je na vaš mejl.' : 'Izjava je prihvaćena. PDF potvrda trenutno nije poslata, ali je dostupna organizatoru.';
+            }
+        }
+
+        $form_values = [
+            'identifier_type' => $registration->risk_identifier_type ?: 'pss_card',
+            'identifier_value' => $registration->risk_identifier_value,
+            'ice_contact' => $registration->risk_ice_contact,
+            'signer_name' => $registration->risk_signer_name,
+        ];
+        $document = $this->risk_statement_document_data($calculation, $registration, $form_values);
+        $sections = $this->risk_statement_sections();
+        require dirname(__DIR__) . '/templates/risk-statement-form.php';
+        exit;
+    }
+
+    private function render_risk_statement_error($status, $message) {
+        status_header($status);
+        wp_die(esc_html($message), 'Izjava o rizicima', ['response' => $status]);
+    }
+
+    private function send_risk_statement_link($calculation, $registration, $token) {
+        $settings = $this->email_settings();
+        $url = add_query_arg('est_risk', rawurlencode($token), home_url('/'));
+        $name = trim($registration->first_name);
+        $title = html_entity_decode(wp_strip_all_tags(get_the_title($calculation->post_id)), ENT_QUOTES, get_bloginfo('charset'));
+        $body = '<p>Pozdrav' . ($name ? ' ' . esc_html($name) : '') . ',</p>';
+        $body .= '<p>Molimo da pre akcije <strong>' . esc_html($title) . '</strong> popunite i prihvatite Izjavu o rizicima i prihvatanju odgovornosti.</p>';
+        $body .= '<p><a href="' . esc_url($url) . '">Otvori izjavu o rizicima</a></p>';
+        $body .= '<p>Link je namenjen samo vama. Nakon potvrde dobićete popunjen PDF mejlom.</p><p>Ajduk.</p>';
+        $headers = ['Content-Type: text/html; charset=UTF-8'];
+        if ($settings['notification_email']) $headers[] = 'Reply-To: ' . $settings['notification_email'];
+        return wp_mail($registration->email, 'Izjava o rizicima — ' . $title, $body, $headers);
+    }
+
+    private function send_risk_statement_confirmation($calculation, $registration) {
+        $document = $this->risk_statement_document_data($calculation, $registration, [
+            'identifier_type' => $registration->risk_identifier_type,
+            'identifier_value' => $registration->risk_identifier_value,
+            'ice_contact' => $registration->risk_ice_contact,
+            'signer_name' => $registration->risk_signer_name,
+            'accepted_at' => $registration->risk_statement_accepted_at,
+        ]);
+        $pdf = $this->risk_statement_pdf($document, $registration->risk_document_hash ?: $this->risk_statement_document_hash($document));
+        if ($pdf === '') return false;
+        $temporary_file = tempnam(get_temp_dir(), 'linktema-risk-');
+        if (!$temporary_file) return false;
+        $file = $temporary_file . '.pdf';
+        @rename($temporary_file, $file);
+        if (file_put_contents($file, $pdf) === false) {
+            @unlink($file);
+            return false;
+        }
+        $title = html_entity_decode(wp_strip_all_tags(get_the_title($calculation->post_id)), ENT_QUOTES, get_bloginfo('charset'));
+        $settings = $this->email_settings();
+        $headers = ['Content-Type: text/html; charset=UTF-8'];
+        if ($settings['notification_email']) $headers[] = 'Reply-To: ' . $settings['notification_email'];
+        $sent = wp_mail($registration->email, 'Potvrda izjave o rizicima — ' . $title, '<p>U prilogu je popunjena Izjava o rizicima i prihvatanju odgovornosti.</p><p>Ajduk.</p>', $headers, [$file]);
+        @unlink($file);
+        return $sent;
+    }
+
+    private function guide_names_for_action($post_id) {
+        $guide_ids = get_post_meta($post_id, '_linktema_plan_guide_ids', true);
+        $guide_ids = is_array($guide_ids) ? array_filter(array_map('absint', $guide_ids)) : [];
+        if (!$guide_ids) $guide_ids = [(int) get_post_field('post_author', $post_id)];
+        $names = [];
+        foreach ($guide_ids as $guide_id) {
+            $guide = get_userdata($guide_id);
+            if ($guide) $names[] = $guide->display_name;
+        }
+        return $names ? implode(', ', $names) : '____________________';
+    }
+
+    private function risk_statement_document_data($calculation, $registration, $input = []) {
+        $post_id = (int) $calculation->post_id;
+        $identifier_type = $input['identifier_type'] ?? '';
+        return [
+            'version' => 'v1',
+            'club' => 'PK „Extreme Summit Team“, Ljubinke Bobić 6/10, 11000 Beograd, PIB: 103098141',
+            'action_name' => html_entity_decode(wp_strip_all_tags(get_the_title($post_id)), ENT_QUOTES, get_bloginfo('charset')),
+            'action_date' => $this->report_date_range($post_id, 'Datum će biti potvrđen naknadno.'),
+            'guide_names' => $this->guide_names_for_action($post_id),
+            'participant_name' => trim($registration->first_name . ' ' . $registration->last_name),
+            'identifier_type' => $identifier_type,
+            'identifier_label' => 'Broj planinarske kartice/LK',
+            'identifier_value' => (string) ($input['identifier_value'] ?? ''),
+            'ice_contact' => (string) ($input['ice_contact'] ?? ''),
+            'signer_name' => (string) ($input['signer_name'] ?? ''),
+            'accepted_at' => (string) ($input['accepted_at'] ?? ''),
+        ];
+    }
+
+    private function risk_statement_sections() {
+        return [
+            ['title' => '1. SVEST O PRIRODI AKTIVNOSTI I OBJEKTIVNIM RIZICIMA', 'items' => [
+                'Razumem i prihvatam da ova planinarska tura uključuje objektivne rizike po život, zdravlje i telesni integritet, te da se izvodi na terenima koji mogu biti vremenski i prostorno udaljeni od mogućnosti brzog pružanja medicinske pomoći i spasavanja.',
+                'Potvrđujem da sam pre stupanja na turu primio/la detaljan program i informacije o zahtevnosti terena, vremenskim uslovima i potrebnoj opremi, te da na turu stupam svojevoljno i sa punom svešću o predvidivim i nepredvidivim rizicima prirode.',
+            ]],
+            ['title' => '2. ZDRAVSTVENA I PSIHO-FIZIČKA SPREMNOST', 'items' => [
+                'Izjavljujem da sam fizički i psihički spreman/na za napore koje ova tura zahteva i da sam vodiča blagovremeno informisao/la o svim aspektima svog zdravstvenog stanja koji mogu uticati na bezbedno učešće.',
+                'Prihvatam rizike od povreda, pogoršanja zdravstvenog stanja ili bolesti usled fizičkog opterećenja i nepovoljnih vremenskih prilika na terenu.',
+            ]],
+            ['title' => '3. OBAVEZE UČESNIKA I OVLAŠĆENJA VODIČA', 'items' => [
+                'Obavezujem se da ću se tokom trajanja ture u potpunosti pridržavati svih uputstava i odluka vodiča, kao i Pravilnika o bezbednosti PSS-a.',
+                'Razumem i saglasan/na sam da mogu biti udaljen/a sa ture ili da ruta može biti izmenjena iz bezbednosnih razloga, u slučaju neposlušanja i neodgovarajuće opreme, psihofizičke nespremnosti ili nepoštovanja uputstava vodiča, bez prava na povraćaj novčanih sredstava.',
+            ]],
+            ['title' => '4. ISKLJUČENJE ODGOVORNOSTI', 'items' => [
+                'Potvrđujem da organizator PK „Extreme Summit Team“, vodič ture i njihovi saradnici ne mogu biti odgovorni za bilo kakvu povredu, narušavanje zdravlja, smrt ili imovinsku štetu pretrpljenu usled više sile, objektivnih opasnosti prirode, vlastite nepažnje ili nepoštovanja uputstava vodiča.',
+                'Ova izjava primenjuje se u granicama propisanim Zakonom o obligacionim odnosima RS i ne isključuje odgovornost nastalu namerom ili krajnjom nepažnjom organizatora ili vodiča.',
+            ]],
+        ];
+    }
+
+    private function risk_statement_document_hash($document) {
+        $payload = [
+            'version' => $document['version'],
+            'document' => $document,
+            'sections' => $this->risk_statement_sections(),
+        ];
+        return hash('sha256', wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    private function risk_statement_pdf($document, $document_hash) {
+        $autoload = dirname(__DIR__) . '/lib/dompdf/autoload.inc.php';
+        if (!is_readable($autoload)) return '';
+        require_once $autoload;
+        if (!class_exists('Dompdf\\Dompdf')) return '';
+        $options = new \Dompdf\Options();
+        $options->set('isRemoteEnabled', false);
+        $options->set('chroot', dirname(__DIR__));
+        $dompdf = new \Dompdf\Dompdf($options);
+        $dompdf->loadHtml($this->risk_statement_pdf_html($document, $document_hash), 'UTF-8');
+        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->render();
+        return $dompdf->output();
+    }
+
+    private function risk_statement_pdf_html($document, $document_hash) {
+        $escape = static function ($value) { return esc_html((string) $value); };
+        $logo_path = get_stylesheet_directory() . '/assets/logo.png';
+        $logo = is_readable($logo_path) ? 'data:image/png;base64,' . base64_encode((string) file_get_contents($logo_path)) : '';
+        $html = '<!doctype html><html><head><meta charset="utf-8"><style>@page{margin:10mm 14mm 15mm}body{font-family:DejaVu Sans,sans-serif;color:#999;font-size:10px;line-height:1.3}.wrap{position:relative;min-height:272mm}.logo-wrap{text-align:center;margin:0 0 8px}.logo{width:104px;height:auto}.club{text-align:center;color:#111;font-size:10.4px;font-weight:bold;margin:0 0 24px}.title{text-align:center;color:#111;font-size:16px;font-weight:bold;margin:0 0 20px}.data{width:100%;border-collapse:collapse;margin:0 0 22px}.data td{padding:3px 0;vertical-align:top;white-space:nowrap}.line{display:inline-block;vertical-align:bottom;border-bottom:1px dashed #aaa;color:#777}.line.action{width:350px}.line.guide{width:138px}.line.name{width:195px}.line.card{width:105px}.line.ice{width:130px}.section{margin:12px 0}.section strong{display:block;margin-bottom:2px;font-size:10px;font-weight:normal}.section p{margin:1px 0}.statement{margin:16px 0 0}.signatures{position:absolute;right:0;bottom:0;left:0;color:#999;font-size:9.6px}.signature-row{display:table;width:100%;margin-top:18px}.signature{display:table-cell;width:50%;vertical-align:top}.signature.right{text-align:right}.signature-name{display:inline-block;width:220px;padding-bottom:3px;text-align:center;color:#666}.signature-line{display:inline-block;width:220px;border-top:1px solid #aaa;padding-top:3px;text-align:center}.signature-hash{display:inline-block;width:220px;margin-top:3px;text-align:center;font-family:monospace;font-size:5.8px;line-height:1.15;word-break:break-all;color:#aaa}.legal{margin-top:20px;border-top:1px solid #aaa;padding-top:5px;font-size:8.5px}</style></head><body><div class="wrap">';
+        if ($logo) $html .= '<div class="logo-wrap"><img class="logo" src="' . $logo . '" alt="EST"></div>';
+        $html .= '<div class="club">' . $escape($document['club']) . '</div><div class="title">IZJAVA O RIZICIMA I PRIHVATANJU ODGOVORNOSTI</div>';
+        $html .= '<table class="data"><tr><td>Naziv akcije i datum održavanja: <span class="line action">' . $escape($document['action_name'] . ', ' . $document['action_date']) . '</span> Ime vodiča: <span class="line guide">' . $escape($document['guide_names']) . '</span></td></tr><tr><td>Ime i prezime: <span class="line name">' . $escape($document['participant_name']) . '</span> ' . $escape($document['identifier_label']) . ': <span class="line card">' . $escape($document['identifier_value']) . '</span> ICE Kontakt: <span class="line ice">' . $escape($document['ice_contact']) . '</span></td></tr></table>';
+        foreach ($this->risk_statement_sections() as $section) {
+            $html .= '<div class="section"><strong>' . $escape($section['title']) . '</strong>';
+            foreach ($section['items'] as $item) $html .= '<p>- ' . $escape($item) . '</p>';
+            $html .= '</div>';
+        }
+        $html .= '<div class="statement">Izjava o prihvatanju: Potvrđujem da sam punoletan/na i pravno ovlašćen/a za potpisivanje ove izjave (odnosno da posedujem saglasnost roditelja/staratelja), da sam je iscrpno pročitao/la, razumeo/la i da u svoje ime i u ime svojih naslednika prihvatam sve u njoj navedene uslove.</div>';
+        $html .= '<div class="signatures"><div class="signature-row"><div class="signature"><span class="signature-name">' . $escape($document['signer_name']) . '</span><br><span class="signature-line">Potpis učesnika planinarske ture<br>(Za punoletna lica)</span><br><span class="signature-hash">' . $escape($document_hash) . '</span></div><div class="signature right"><span class="signature-line">Potpis roditelja / zakonskog zastupnika<br>(Obavezno ako je učesnik maloletan)</span></div></div><div class="legal">Dokument je usklađen sa Zakonom o sportu RS, Pravilnikom o bezbednosti PSS-a i Zakonom o obligacionim odnosima RS.</div></div></div></body></html>';
+        return $html;
+    }
+
     private function cancellation_email_defaults($post_id) {
         $title = html_entity_decode(wp_strip_all_tags(get_the_title($post_id)), ENT_QUOTES, get_bloginfo('charset'));
         return [
@@ -909,7 +1265,7 @@ final class LinkTema_Prijave_Admin {
     public function export_all_emails() {
         if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
         check_admin_referer('linktema_export_all_emails');
-        $this->stream_email_export($this->email_export_registrations(), 'linktema-svi-mejlovi.csv');
+        $this->stream_email_export($this->email_export_registrations(), 'est-svi-mejlovi.csv');
     }
 
     public function export_year_emails() {
@@ -917,7 +1273,7 @@ final class LinkTema_Prijave_Admin {
         $year = absint($_GET['year'] ?? 0);
         if ($year < 2000 || $year > 2100) wp_die('Godina nije ispravna.');
         check_admin_referer('linktema_export_year_emails_' . $year);
-        $this->stream_email_export($this->email_export_registrations($year), 'linktema-mejlovi-' . $year . '.csv');
+        $this->stream_email_export($this->email_export_registrations($year), 'est-mejlovi-' . $year . '.csv');
     }
 
     private function email_export_registrations($year = null) {
@@ -1012,7 +1368,7 @@ final class LinkTema_Prijave_Admin {
         if (!$account || !$recipient || !$amount || empty($settings['payment_code'])) {
             return ['image' => '', 'error' => 'Za QR unesi primaoca, tekući račun, akontaciju i šifru plaćanja.'];
         }
-        $purpose = $this->ips_limit($this->ips_clean('Akontacija - ' . get_the_title($calculation->post_id)), 35);
+        $purpose = $this->ips_limit($this->ips_clean('Akontacija ' . get_the_title($calculation->post_id)), 35);
         $payload = implode('|', [
             'K:PR',
             'V:01',
@@ -1047,22 +1403,15 @@ final class LinkTema_Prijave_Admin {
     }
 
     private function ips_clean($value) {
-        return trim(str_replace(['|', "\r", "\n"], ' ', wp_strip_all_tags((string) $value)));
+        $value = wp_strip_all_tags((string) $value);
+        $value = str_replace(['|', "\r", "\n", "–", "—", "−", "„", "“", "”"], [' ', ' ', ' ', '-', '-', '-', '"', '"', '"'], $value);
+        $value = remove_accents($value);
+        $value = preg_replace('/[^A-Za-z0-9 .,:;()\/+\-]/', ' ', $value);
+        return trim((string) preg_replace('/\s+/', ' ', $value));
     }
 
     private function ips_limit($value, $length) {
         return function_exists('mb_substr') ? mb_substr($value, 0, $length) : substr($value, 0, $length);
-    }
-
-    private function store_ips_qr_image($base64_image, $calculation_id, $amount) {
-        $upload = wp_upload_dir();
-        if (!empty($upload['error'])) return '';
-        $directory = trailingslashit($upload['basedir']) . 'linktema-ips';
-        if (!wp_mkdir_p($directory)) return '';
-        $filename = 'akontacija-' . absint($calculation_id) . '-' . md5($amount . $base64_image) . '.png';
-        $path = trailingslashit($directory) . $filename;
-        if (!file_exists($path) && false === file_put_contents($path, base64_decode($base64_image))) return '';
-        return trailingslashit($upload['baseurl']) . 'linktema-ips/' . $filename;
     }
 
     private function money_value($value) { $value = str_replace(',', '.', trim((string) $value)); return is_numeric($value) ? max(0, (float) $value) : 0; }

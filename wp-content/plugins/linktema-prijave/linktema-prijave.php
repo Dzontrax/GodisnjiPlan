@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: LinkTema Registrations
- * Description: Internal participant registration records for each activity.
- * Version: 0.3.22
- * Author: LinkTema
+ * Plugin Name: EST Prijave
+ * Description: Evidencija učesnika, kalkulacije i obaveštenja za akcije.
+ * Version: 0.3.24
+ * Author: Extreme Summit Team
  * Text Domain: linktema-prijave
  */
 

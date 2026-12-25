@@ -2,7 +2,7 @@
 defined('ABSPATH') || exit;
 
 final class LinkTema_Prijave_Database {
-    const VERSION = '0.3.22';
+    const VERSION = '0.3.24';
 
     public static function registrations_table() {
         global $wpdb;
@@ -28,6 +28,15 @@ final class LinkTema_Prijave_Database {
             height varchar(20) NOT NULL DEFAULT '', weight varchar(20) NOT NULL DEFAULT '',
             transport varchar(30) NOT NULL, paid decimal(10,2) NOT NULL DEFAULT 0.00,
             deposit_sent_at datetime NULL,
+            risk_statement_sent_at datetime NULL,
+            risk_statement_token_hash char(64) NOT NULL DEFAULT '',
+            risk_statement_accepted_at datetime NULL,
+            risk_identifier_type varchar(20) NOT NULL DEFAULT '',
+            risk_identifier_value varchar(100) NOT NULL DEFAULT '',
+            risk_ice_contact varchar(190) NOT NULL DEFAULT '',
+            risk_signer_name varchar(190) NOT NULL DEFAULT '',
+            risk_document_version varchar(20) NOT NULL DEFAULT '',
+            risk_document_hash char(64) NOT NULL DEFAULT '',
             calculation_id bigint(20) unsigned NOT NULL DEFAULT 0, created_at datetime NOT NULL,
             created_by bigint(20) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (id), KEY post_id (post_id)
         ) {$charset};");
@@ -66,6 +75,15 @@ final class LinkTema_Prijave_Database {
         self::add_column($registrations, 'height', "varchar(20) NOT NULL DEFAULT '' AFTER phone");
         self::add_column($registrations, 'weight', "varchar(20) NOT NULL DEFAULT '' AFTER height");
         self::add_column($registrations, 'deposit_sent_at', 'datetime NULL AFTER paid');
+        self::add_column($registrations, 'risk_statement_sent_at', 'datetime NULL AFTER deposit_sent_at');
+        self::add_column($registrations, 'risk_statement_token_hash', "char(64) NOT NULL DEFAULT '' AFTER risk_statement_sent_at");
+        self::add_column($registrations, 'risk_statement_accepted_at', 'datetime NULL AFTER risk_statement_token_hash');
+        self::add_column($registrations, 'risk_identifier_type', "varchar(20) NOT NULL DEFAULT '' AFTER risk_statement_accepted_at");
+        self::add_column($registrations, 'risk_identifier_value', "varchar(100) NOT NULL DEFAULT '' AFTER risk_identifier_type");
+        self::add_column($registrations, 'risk_ice_contact', "varchar(190) NOT NULL DEFAULT '' AFTER risk_identifier_value");
+        self::add_column($registrations, 'risk_signer_name', "varchar(190) NOT NULL DEFAULT '' AFTER risk_ice_contact");
+        self::add_column($registrations, 'risk_document_version', "varchar(20) NOT NULL DEFAULT '' AFTER risk_signer_name");
+        self::add_column($registrations, 'risk_document_hash', "char(64) NOT NULL DEFAULT '' AFTER risk_document_version");
         self::migrate_legacy_rows();
         update_option('linktema_prijave_version', self::VERSION);
     }
