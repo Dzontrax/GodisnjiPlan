@@ -21,6 +21,10 @@ if ($report_guide instanceof WP_User) {
     <?php if ($deposit_notice === 'sent') : ?><div class="notice notice-success is-dismissible"><p>Akontacija je poslata mejlom.</p></div><?php endif; ?>
     <?php if ($deposit_notice === 'failed') : ?><div class="notice notice-error"><p>Mejl za akontaciju nije poslat.</p></div><?php endif; ?>
     <?php if ($deposit_notice === 'missing-email') : ?><div class="notice notice-error"><p>Ovaj učesnik nema unet mejl.</p></div><?php endif; ?>
+    <?php if ($risk_statement_notice === 'sent') : ?><div class="notice notice-success is-dismissible"><p>Link za izjavu o rizicima je poslat učesniku.</p></div><?php endif; ?>
+    <?php if ($risk_statement_notice === 'pdf-resent') : ?><div class="notice notice-success is-dismissible"><p>PDF potvrda je ponovo poslata učesniku.</p></div><?php endif; ?>
+    <?php if ($risk_statement_notice === 'failed') : ?><div class="notice notice-error"><p>Mejl za izjavu o rizicima nije poslat.</p></div><?php endif; ?>
+    <?php if ($risk_statement_notice === 'risk-missing-email') : ?><div class="notice notice-error"><p>Ovaj učesnik nema unet mejl.</p></div><?php endif; ?>
     <?php if ($deposit_notice === 'missing-payment-settings') : ?><div class="notice notice-error"><p>Unesi akontaciju, primaoca i broj računa pre slanja.</p></div><?php endif; ?>
     <?php if ($cancellation_notice === 'reason-required') : ?><div class="notice notice-error"><p>Za otkazanu akciju unesi razlog otkazivanja.</p></div><?php endif; ?>
     <?php if ($trip_info_notice === 'saved') : ?><div class="notice notice-success is-dismissible"><p>Trip information text has been saved.</p></div><?php endif; ?>
@@ -104,6 +108,7 @@ if ($report_guide instanceof WP_User) {
                     $row_price = $base_price + ($registration->transport === 'nas_prevoz' ? $transport_surcharge : 0);
                     $delete_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_delete_registration&id=' . (int) $registration->id . '&post_id=' . (int) $calculation->post_id . '&calculation_id=' . (int) $calculation_id), 'linktema_delete_registration_' . (int) $registration->id);
                     $deposit_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_send_deposit&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_send_deposit_' . (int) $registration->id);
+                    $risk_statement_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_send_risk_statement&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_send_risk_statement_' . (int) $registration->id);
                     ?>
                     <tr>
                         <td><?php echo esc_html($number++); ?></td>
@@ -116,7 +121,19 @@ if ($report_guide instanceof WP_User) {
                         <td class="linktema-row-price"><?php echo esc_html($this->money_label($row_price)); ?> RSD</td>
                         <td><input class="linktema-paid" name="<?php echo esc_attr($prefix); ?>[paid]" type="number" min="0" value="<?php echo esc_attr($registration->paid); ?>"></td>
                         <td class="linktema-row-remaining"><?php echo esc_html($this->money_label($row_price - $registration->paid)); ?> RSD</td>
-                        <td class="linktema-row-actions"><?php if ($registration->email) : ?><?php if (!empty($registration->deposit_sent_at)) : ?><span class="linktema-deposit-sent" title="Akontacija poslata"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span></span><a class="linktema-send-deposit linktema-send-again" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju ponovo" title="Pošalji akontaciju ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a><?php else : ?><a class="linktema-send-deposit" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju" title="Pošalji akontaciju"><span class="dashicons dashicons-email-alt" aria-hidden="true"></span></a><?php endif; ?><?php endif; ?><a class="linktema-delete-row" href="<?php echo esc_url($delete_url); ?>" aria-label="Obriši učesnika" title="Obriši učesnika" onclick="return confirm('Obrisati ovog učesnika?');">×</a></td>
+                        <td class="linktema-row-actions">
+                            <?php if ($registration->email) : ?>
+                                <?php if (!empty($registration->deposit_sent_at)) : ?><span class="linktema-deposit-sent" title="Akontacija poslata"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span></span><a class="linktema-send-deposit linktema-send-again" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju ponovo" title="Pošalji akontaciju ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a><?php else : ?><a class="linktema-send-deposit" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju" title="Pošalji akontaciju"><span class="dashicons dashicons-email-alt" aria-hidden="true"></span></a><?php endif; ?>
+                                <?php if (!empty($registration->risk_statement_accepted_at)) : ?>
+                                    <span class="linktema-risk-sent" title="Izjava o rizicima prihvaćena"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span></span><a class="linktema-send-risk linktema-send-again" href="<?php echo esc_url($risk_statement_url); ?>" aria-label="Pošalji PDF potvrdu ponovo" title="Pošalji PDF potvrdu ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a>
+                                <?php elseif (!empty($registration->risk_statement_sent_at)) : ?>
+                                    <span class="linktema-risk-pending" title="Link za izjavu je poslat; čeka se prihvatanje"><span class="dashicons dashicons-clock" aria-hidden="true"></span></span><a class="linktema-send-risk linktema-send-again" href="<?php echo esc_url($risk_statement_url); ?>" aria-label="Pošalji link za izjavu ponovo" title="Pošalji link za izjavu ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a>
+                                <?php else : ?>
+                                    <a class="linktema-send-risk" href="<?php echo esc_url($risk_statement_url); ?>" aria-label="Pošalji izjavu o rizicima" title="Pošalji izjavu o rizicima"><span class="dashicons dashicons-media-document" aria-hidden="true"></span></a>
+                                <?php endif; ?>
+                            <?php endif; ?>
+                            <a class="linktema-delete-row" href="<?php echo esc_url($delete_url); ?>" aria-label="Obriši učesnika" title="Obriši učesnika" onclick="return confirm('Obrisati ovog učesnika?');">×</a>
+                        </td>
                     </tr>
                 <?php endforeach; ?>
                     <tr class="linktema-new-row"><td>+</td><td><input name="linktema_new_registration[first_name]" placeholder="Novo ime"></td><td><input name="linktema_new_registration[last_name]" placeholder="Novo prezime"></td><td><input name="linktema_new_registration[email]" placeholder="Email"></td><td><input name="linktema_new_registration[phone]" placeholder="Telefon"></td><?php if ($needs_height_weight) : ?><td><input name="linktema_new_registration[height]" placeholder="cm"></td><td><input name="linktema_new_registration[weight]" placeholder="kg"></td><?php endif; ?><td><select class="linktema-transport" name="linktema_new_registration[transport]"><option value="sopstveni_prevoz">Sopstveni</option><option value="nas_prevoz">Naš</option></select></td><td class="linktema-row-price"><?php echo esc_html($this->money_label($base_price)); ?> RSD</td><td><input class="linktema-paid" name="linktema_new_registration[paid]" type="number" min="0"></td><td class="linktema-row-remaining">—</td><td>Novi</td></tr>
