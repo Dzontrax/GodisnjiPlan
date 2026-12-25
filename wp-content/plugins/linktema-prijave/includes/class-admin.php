@@ -44,7 +44,7 @@ final class LinkTema_Prijave_Admin {
         $settings_tab = sanitize_key($_GET['linktema_settings_tab'] ?? '') === 'transport' ? 'transport' : 'email';
         require dirname(__DIR__) . '/templates/settings.php';
     }
-
+//
     public function save_email_settings() {
         if (!current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
         check_admin_referer('linktema_save_email_settings');
