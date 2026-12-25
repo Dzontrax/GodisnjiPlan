@@ -62,10 +62,11 @@
 
     <?php if (!empty($registration->risk_statement_accepted_at)) : ?>
         <div class="risk-accepted">
-            <strong>Izjava je prihvaćena.</strong><br>
+            <strong>Izjava je prihvaćena i zaključana.</strong><br>
             Potvrdio/la: <?php echo esc_html($registration->risk_signer_name); ?><br>
             Datum i vreme: <?php echo esc_html(wp_date('d.m.Y. H:i', strtotime($registration->risk_statement_accepted_at))); ?>
             <div class="risk-hash">Verifikacioni hash dokumenta: <?php echo esc_html($registration->risk_document_hash); ?></div>
+            <p>Podaci se više ne mogu menjati. Ako je potrebna ispravka, kontaktirajte vodiča.</p>
         </div>
     <?php else : ?>
         <form method="post" class="risk-form">
