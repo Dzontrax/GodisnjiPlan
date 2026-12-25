@@ -109,6 +109,8 @@ if ($report_guide instanceof WP_User) {
                     $delete_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_delete_registration&id=' . (int) $registration->id . '&post_id=' . (int) $calculation->post_id . '&calculation_id=' . (int) $calculation_id), 'linktema_delete_registration_' . (int) $registration->id);
                     $deposit_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_send_deposit&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_send_deposit_' . (int) $registration->id);
                     $risk_statement_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_send_risk_statement&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_send_risk_statement_' . (int) $registration->id);
+                    $risk_pdf_view_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_view_risk_statement&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_risk_statement_pdf_' . (int) $registration->id);
+                    $risk_pdf_download_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_download_risk_statement&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_risk_statement_pdf_' . (int) $registration->id);
                     ?>
                     <tr>
                         <td><?php echo esc_html($number++); ?></td>
@@ -125,7 +127,7 @@ if ($report_guide instanceof WP_User) {
                             <?php if ($registration->email) : ?>
                                 <?php if (!empty($registration->deposit_sent_at)) : ?><span class="linktema-deposit-sent" title="Akontacija poslata"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span></span><a class="linktema-send-deposit linktema-send-again" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju ponovo" title="Pošalji akontaciju ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a><?php else : ?><a class="linktema-send-deposit" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju" title="Pošalji akontaciju"><span class="dashicons dashicons-email-alt" aria-hidden="true"></span></a><?php endif; ?>
                                 <?php if (!empty($registration->risk_statement_accepted_at)) : ?>
-                                    <span class="linktema-risk-sent" title="Izjava o rizicima prihvaćena"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span></span><a class="linktema-send-risk linktema-send-again" href="<?php echo esc_url($risk_statement_url); ?>" aria-label="Pošalji PDF potvrdu ponovo" title="Pošalji PDF potvrdu ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a>
+                                    <button type="button" class="linktema-risk-sent linktema-open-risk-pdf" data-view-url="<?php echo esc_url($risk_pdf_view_url); ?>" data-download-url="<?php echo esc_url($risk_pdf_download_url); ?>" data-resend-url="<?php echo esc_url($risk_statement_url); ?>" title="Izjava o rizicima prihvaćena — otvori PDF"><span class="dashicons dashicons-media-document" aria-hidden="true"></span></button>
                                 <?php elseif (!empty($registration->risk_statement_sent_at)) : ?>
                                     <span class="linktema-risk-pending" title="Link za izjavu je poslat; čeka se prihvatanje"><span class="dashicons dashicons-clock" aria-hidden="true"></span></span><a class="linktema-send-risk linktema-send-again" href="<?php echo esc_url($risk_statement_url); ?>" aria-label="Pošalji link za izjavu ponovo" title="Pošalji link za izjavu ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a>
                                 <?php else : ?>
@@ -151,6 +153,16 @@ if ($report_guide instanceof WP_User) {
             </span>
         </p>
     </form>
+
+    <div id="linktema-risk-pdf-modal" class="linktema-modal" hidden>
+        <div class="linktema-modal-backdrop" data-linktema-close-risk-pdf></div>
+        <div class="linktema-modal-dialog linktema-risk-pdf-dialog" role="dialog" aria-modal="true" aria-labelledby="linktema-risk-pdf-title">
+            <button type="button" class="linktema-modal-close" aria-label="Zatvori" data-linktema-close-risk-pdf>×</button>
+            <h2 id="linktema-risk-pdf-title">Prihvaćena izjava o rizicima</h2>
+            <iframe id="linktema-risk-pdf-preview" title="Pregled PDF izjave"></iframe>
+            <p class="submit"><a id="linktema-risk-pdf-download" class="button button-primary" href="#">Preuzmi PDF</a> <a id="linktema-risk-pdf-resend" class="button" href="#">Pošalji PDF ponovo</a> <button type="button" class="button" data-linktema-close-risk-pdf>Zatvori</button></p>
+        </div>
+    </div>
 
     <div id="linktema-trip-info-modal" class="linktema-modal" hidden>
         <div class="linktema-modal-backdrop" data-linktema-close-modal></div>
@@ -330,6 +342,29 @@ if ($report_guide instanceof WP_User) {
         setupModal('linktema-trip-info-modal', 'linktema-open-trip-info');
         setupModal('linktema-cancellation-email-modal', 'linktema-open-cancellation-email', syncCancellationEmailState);
         setupModal('linktema-action-report-modal', 'linktema-open-action-report');
+
+        var riskPdfModal = document.getElementById('linktema-risk-pdf-modal');
+        var riskPdfPreview = document.getElementById('linktema-risk-pdf-preview');
+        var riskPdfDownload = document.getElementById('linktema-risk-pdf-download');
+        var riskPdfResend = document.getElementById('linktema-risk-pdf-resend');
+        function closeRiskPdfModal() {
+            if (!riskPdfModal) return;
+            riskPdfModal.hidden = true;
+            if (riskPdfPreview) riskPdfPreview.removeAttribute('src');
+        }
+        document.querySelectorAll('.linktema-open-risk-pdf').forEach(function (button) {
+            button.addEventListener('click', function () {
+                if (!riskPdfModal || !riskPdfPreview || !riskPdfDownload || !riskPdfResend) return;
+                riskPdfPreview.src = button.dataset.viewUrl;
+                riskPdfDownload.href = button.dataset.downloadUrl;
+                riskPdfResend.href = button.dataset.resendUrl;
+                riskPdfModal.hidden = false;
+            });
+        });
+        if (riskPdfModal) {
+            riskPdfModal.querySelectorAll('[data-linktema-close-risk-pdf]').forEach(function (element) { element.addEventListener('click', closeRiskPdfModal); });
+            document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !riskPdfModal.hidden) closeRiskPdfModal(); });
+        }
 
         var printReportButton = document.getElementById('linktema-print-action-report');
         if (printReportButton) {

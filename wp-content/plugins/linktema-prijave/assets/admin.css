@@ -406,6 +406,12 @@
   font-size: 11px;
   margin-right: 6px;
 }
+button.linktema-risk-sent {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
 .linktema-risk-sent .dashicons {
   width: 20px;
   height: 20px;
@@ -423,6 +429,16 @@
   height: 20px;
   font-size: 20px;
   line-height: 20px;
+}
+.linktema-risk-pdf-dialog {
+  width: min(1000px, 100%);
+}
+#linktema-risk-pdf-preview {
+  display: block;
+  width: 100%;
+  height: min(68vh, 760px);
+  border: 1px solid #c3c4c7;
+  background: #f6f7f7;
 }
 .linktema-deposit-sent .dashicons {
   width: 20px;
