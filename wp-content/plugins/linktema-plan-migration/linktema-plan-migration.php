@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: LinkTema Plan Migration
- * Description: Jednokratni prenos planova akcija između lokalne i produkcione WordPress instalacije.
- * Version: 0.1.0
+ * Description: Prenos postojećih planova i uvoz novih tura iz LinkTema Tour JSON fajla.
+ * Version: 0.2.0
  * Author: LinkTema
  */
 
@@ -30,12 +30,12 @@ final class LinkTema_Plan_Migration {
         ?>
         <div class="wrap">
             <h1>Plan migration</h1>
-            <p>Alat služi samo za prenos planova sa lokalnog sajta na produkciju. Ne prenosi kalkulacije, prijave ili mejlove.</p>
+            <p>Alat prenosi postojeće planove ili uvozi nove ture iz Generator Tour JSON fajla. Ne prenosi kalkulacije, prijave ili mejlove.</p>
 
             <?php if ($notice === 'imported') : ?>
                 <div class="notice notice-success is-dismissible"><p>Import je završen. Dodato planova: <?php echo esc_html(absint($_GET['imported'] ?? 0)); ?>. Preskočeno postojećih: <?php echo esc_html(absint($_GET['skipped'] ?? 0)); ?>.</p></div>
             <?php elseif ($notice === 'invalid') : ?>
-                <div class="notice notice-error"><p>Fajl nije važeći LinkTema migration ZIP.</p></div>
+                <div class="notice notice-error"><p>Fajl nije važeći LinkTema migration ZIP ili Tour JSON.</p></div>
             <?php elseif ($notice === 'upload-failed') : ?>
                 <div class="notice notice-error"><p>Upload fajla nije uspeo.</p></div>
             <?php elseif ($notice === 'zip-unavailable') : ?>
@@ -52,12 +52,12 @@ final class LinkTema_Plan_Migration {
             </form>
 
             <hr>
-            <h2>2. Produkcija — učitaj ZIP</h2>
-            <p>Prvo se prikazuje pregled. Post sa istim slugom se preskače i ne menja.</p>
+            <h2>2. Učitaj ZIP ili Tour JSON</h2>
+            <p>Prvo se prikazuje pregled. Post sa istim slugom se preskače i ne menja. Generator JSON uvek pravi draft akcije.</p>
             <form method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="linktema_preview_plan_import">
                 <?php wp_nonce_field('linktema_preview_plan_import'); ?>
-                <input type="file" name="linktema_plan_bundle" accept=".zip,application/zip" required>
+                <input type="file" name="linktema_plan_bundle" accept=".zip,application/zip,.json,application/json" required>
                 <?php submit_button('Pregledaj import', 'secondary', 'submit', false); ?>
             </form>
 
@@ -141,12 +141,13 @@ final class LinkTema_Plan_Migration {
     public function preview_import() {
         if (!current_user_can('manage_options')) wp_die('Nemate dozvolu za ovu radnju.');
         check_admin_referer('linktema_preview_plan_import');
-        if (!class_exists('ZipArchive')) {
-            $this->redirect('zip-unavailable');
-        }
         if (empty($_FILES['linktema_plan_bundle']['tmp_name'])) $this->redirect('upload-failed');
         require_once ABSPATH . 'wp-admin/includes/file.php';
-        $upload = wp_handle_upload($_FILES['linktema_plan_bundle'], ['test_form' => false, 'mimes' => ['zip' => 'application/zip']]);
+        $upload = wp_handle_upload($_FILES['linktema_plan_bundle'], [
+            'test_form' => false,
+            'test_type' => false,
+            'mimes' => ['zip' => 'application/zip', 'json' => 'application/json'],
+        ]);
         if (!empty($upload['error']) || empty($upload['file'])) $this->redirect('upload-failed');
 
         $bundle = $this->read_bundle($upload['file']);
@@ -170,8 +171,12 @@ final class LinkTema_Plan_Migration {
         $bundle = $this->read_bundle($stored['path']);
         if (!$bundle) $this->redirect('invalid');
 
-        $zip = new ZipArchive();
-        if ($zip->open($stored['path']) !== true) $this->redirect('invalid');
+        $zip = null;
+        if ($this->bundle_uses_zip($stored['path'])) {
+            if (!class_exists('ZipArchive')) $this->redirect('zip-unavailable');
+            $zip = new ZipArchive();
+            if ($zip->open($stored['path']) !== true) $this->redirect('invalid');
+        }
         $created = 0;
         $skipped = 0;
         foreach ($bundle['posts'] as $record) {
@@ -184,7 +189,7 @@ final class LinkTema_Plan_Migration {
             if (is_wp_error($post_id) || !$post_id) continue;
             $created++;
         }
-        $zip->close();
+        if ($zip instanceof ZipArchive) $zip->close();
         @unlink($stored['path']);
         delete_transient(self::TRANSIENT_PREFIX . get_current_user_id());
         wp_safe_redirect(add_query_arg([
@@ -230,7 +235,7 @@ final class LinkTema_Plan_Migration {
         return $meta;
     }
 
-    private function import_post_record($record, ZipArchive $zip) {
+    private function import_post_record($record, $zip = null) {
         $status = sanitize_key($record['post_status'] ?? 'draft');
         $valid_statuses = ['publish', 'future', 'draft', 'pending', 'private', 'archived'];
         if (!in_array($status, $valid_statuses, true)) $status = 'draft';
@@ -248,6 +253,9 @@ final class LinkTema_Plan_Migration {
         if (is_wp_error($post_id)) return $post_id;
 
         $this->import_meta($post_id, $record['meta'] ?? []);
+        if (!empty($record['use_default_plan_blocks'])) {
+            $this->apply_default_plan_blocks($post_id);
+        }
         $this->import_categories($post_id, $record['categories'] ?? []);
         $this->import_guides($post_id, $record['guides'] ?? [], $author_id);
         $this->import_featured_image($post_id, $record['featured_image'] ?? null, $zip);
@@ -293,8 +301,21 @@ final class LinkTema_Plan_Migration {
         if ($guide_ids) update_post_meta($post_id, '_linktema_plan_guide_ids', array_values(array_unique($guide_ids)));
     }
 
-    private function import_featured_image($post_id, $image, ZipArchive $zip) {
-        if (!is_array($image) || empty($image['archive_path'])) return;
+    /** Standardni footer, oprema i napomena uvek dolaze iz aktuelnih ACF vrednosti. */
+    private function apply_default_plan_blocks($post_id) {
+        if (!function_exists('get_field_object') || !function_exists('update_field')) return;
+        foreach (['contact_data', 'equipement', 'disclamer'] as $field_name) {
+            if (metadata_exists('post', $post_id, $field_name)) continue;
+            $field = get_field_object($field_name, $post_id, false, false);
+            if (!is_array($field) || empty($field['key']) || !array_key_exists('default_value', $field)) continue;
+            $value = $field['default_value'];
+            if (is_array($value) || is_object($value) || $value === null || $value === '') continue;
+            update_field($field['key'], (string) $value, $post_id);
+        }
+    }
+
+    private function import_featured_image($post_id, $image, $zip = null) {
+        if (!$zip instanceof ZipArchive || !is_array($image) || empty($image['archive_path'])) return;
         $stream = $zip->getStream($image['archive_path']);
         if (!$stream) return;
         $tmp_name = wp_tempnam(sanitize_file_name($image['name'] ?? 'featured-image'));
@@ -328,7 +349,13 @@ final class LinkTema_Plan_Migration {
     }
 
     private function read_bundle($path) {
-        if (!class_exists('ZipArchive') || !is_readable($path)) return null;
+        if (!is_readable($path)) return null;
+        if (!$this->bundle_uses_zip($path)) {
+            $json = file_get_contents($path);
+            $tour_bundle = $json ? json_decode($json, true) : null;
+            return $this->normalize_tour_generator_bundle($tour_bundle);
+        }
+        if (!class_exists('ZipArchive')) return null;
         $zip = new ZipArchive();
         if ($zip->open($path) !== true) return null;
         $json = $zip->getFromName('plans.json');
@@ -336,6 +363,86 @@ final class LinkTema_Plan_Migration {
         $bundle = $json ? json_decode($json, true) : null;
         if (!is_array($bundle) || ($bundle['format'] ?? '') !== 'linktema-plan-migration' || !is_array($bundle['posts'] ?? null)) return null;
         return $bundle;
+    }
+
+    /** Pretvara jednostavan JSON iz generatora tura u interni format importa. */
+    private function normalize_tour_generator_bundle($bundle) {
+        if (!is_array($bundle) || ($bundle['format'] ?? '') !== 'linktema-tour-generator' || !is_array($bundle['tours'] ?? null)) return null;
+        $posts = [];
+        foreach ($bundle['tours'] as $tour) {
+            if (!is_array($tour)) continue;
+            $title = trim((string) ($tour['title'] ?? ''));
+            if ($title === '') continue;
+            $meta = [];
+            $this->add_tour_meta($meta, 'mountain', $tour['mountain'] ?? '');
+            $this->add_tour_meta($meta, 'hero_subtitle', $tour['subtitle'] ?? '');
+            $this->add_tour_meta($meta, 'action_date', $this->tour_date_to_ymd($tour['start_date'] ?? ''));
+            $this->add_tour_meta($meta, 'action_end_date', $this->tour_date_to_ymd($tour['end_date'] ?? ''));
+            $this->add_tour_meta($meta, 'included', $tour['included_html'] ?? '');
+            $this->add_tour_meta($meta, 'not_included', $tour['not_included_html'] ?? '');
+            // Prihvata oba naziva: prvi je važeći JSON format, drugi je podrška za raniji kostur.
+            $technical_level = $tour['technical_level_html'] ?? $tour['technical_level'] ?? '';
+            $this->add_tour_meta($meta, 'technical_level', $technical_level);
+            $this->add_tour_meta($meta, 'cancelation', $tour['cancellation_policy_html'] ?? '');
+            // Footer, Oprema i Napomena nisu sadržaj koji generiše GPT: uzimaju se iz ACF podrazumevanih vrednosti.
+
+            foreach (array_slice((array) ($tour['days'] ?? []), 0, 5) as $index => $day) {
+                if (!is_array($day)) continue;
+                $number = $index + 1;
+                $this->add_tour_meta($meta, 'day_' . $number . '_title', $day['title'] ?? '');
+                $this->add_tour_meta($meta, 'day_' . $number . '_text', $day['content_html'] ?? '');
+            }
+            if (array_key_exists('price', $tour) && $tour['price'] !== null && $tour['price'] !== '') {
+                $this->add_tour_meta($meta, 'total_cost', $tour['price']);
+                $this->add_tour_meta($meta, '_linktema_total_cost_currency', ($tour['price_currency'] ?? 'eur') === 'rsd' ? 'rsd' : 'eur');
+            }
+
+            $categories = [];
+            foreach ((array) ($tour['categories'] ?? []) as $category) {
+                $slug = sanitize_title(is_array($category) ? ($category['slug'] ?? $category['name'] ?? '') : $category);
+                if ($slug) $categories[] = ['slug' => $slug, 'name' => is_array($category) ? ($category['name'] ?? $slug) : $slug];
+            }
+            $guides = [];
+            foreach ((array) ($tour['guide_logins'] ?? []) as $login) {
+                $login = sanitize_user(is_array($login) ? ($login['login'] ?? '') : $login);
+                if ($login) $guides[] = ['login' => $login];
+            }
+            $author_login = sanitize_user($tour['author_login'] ?? '');
+            $posts[] = [
+                'post_title' => $title,
+                'post_content' => wp_kses_post($tour['intro_html'] ?? ''),
+                'post_excerpt' => '',
+                'post_name' => sanitize_title($tour['slug'] ?? $title),
+                // Generator nikada ne sme automatski objaviti akciju.
+                'post_status' => 'draft',
+                'post_date' => current_time('mysql'),
+                'author' => $author_login ? ['login' => $author_login] : null,
+                'categories' => $categories,
+                'meta' => $meta,
+                'guides' => $guides,
+                'use_default_plan_blocks' => true,
+            ];
+        }
+        return $posts ? ['format' => 'linktema-plan-migration', 'version' => 1, 'source' => 'tour-generator', 'posts' => $posts] : null;
+    }
+
+    private function add_tour_meta(&$meta, $key, $value) {
+        if (is_array($value) || is_object($value)) return;
+        $value = is_string($value) ? trim($value) : $value;
+        if ($value === '' || $value === null) return;
+        $meta[$key] = [$value];
+    }
+
+    private function tour_date_to_ymd($date) {
+        $date = trim((string) $date);
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $matches) && checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) {
+            return $matches[1] . $matches[2] . $matches[3];
+        }
+        return '';
+    }
+
+    private function bundle_uses_zip($path) {
+        return strtolower(pathinfo((string) $path, PATHINFO_EXTENSION)) === 'zip';
     }
 
     private function bundle_for_current_user() {
