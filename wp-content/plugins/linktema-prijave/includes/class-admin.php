@@ -535,15 +535,14 @@ final class LinkTema_Prijave_Admin {
         if (!$amount || !$settings['recipient_name'] || !$settings['account_number']) {
             $this->redirect_to_calculation($calculation_id, 'missing-payment-settings');
         }
-        $reference = 'LT-' . $calculation_id . '-' . $registration_id;
-        //$name = trim($registration->first_name . ' ' . $registration->last_name); 
+        $payment_purpose = 'Akontacija ' . get_the_title($calculation->post_id);
         $body = "Zdravo" . ($registration->first_name ? ' ' . trim($registration->first_name) : '') . ",\n\n";
         $body .= $settings['confirmation_text'] . "\n\n";
         $body .= "Akontacija za akciju: " . get_the_title($calculation->post_id) . "\n";
         $body .= "Iznos akontacije: " . $this->money_label($amount) . " RSD\n";
         $body .= "Primalac: " . $settings['recipient_name'] . "\n";
         $body .= "Broj tekućeg računa: " . $settings['account_number'] . "\n";
-        $body .= "Svrha uplate: " . $reference . "\n";
+        $body .= "Svrha uplate: " . $payment_purpose . "\n";
         if ($settings['contact_phone']) $body .= "\nKontakt telefon: " . $settings['contact_phone'];
         $qr = $this->ips_qr_for_calculation($calculation, $amount, $settings);
         $html_body = nl2br(esc_html($body));
@@ -1015,7 +1014,7 @@ final class LinkTema_Prijave_Admin {
     private function send_risk_statement_link($calculation, $registration, $token) {
         $settings = $this->email_settings();
         $url = add_query_arg('est_risk', rawurlencode($token), home_url('/'));
-        $name = trim($registration->first_name . ' ' . $registration->last_name);
+        $name = trim($registration->first_name);
         $title = html_entity_decode(wp_strip_all_tags(get_the_title($calculation->post_id)), ENT_QUOTES, get_bloginfo('charset'));
         $body = '<p>Pozdrav' . ($name ? ' ' . esc_html($name) : '') . ',</p>';
         $body .= '<p>Molimo da pre akcije <strong>' . esc_html($title) . '</strong> popunite i prihvatite Izjavu o rizicima i prihvatanju odgovornosti.</p>';
@@ -1369,7 +1368,7 @@ final class LinkTema_Prijave_Admin {
         if (!$account || !$recipient || !$amount || empty($settings['payment_code'])) {
             return ['image' => '', 'error' => 'Za QR unesi primaoca, tekući račun, akontaciju i šifru plaćanja.'];
         }
-        $purpose = $this->ips_limit($this->ips_clean('Akontacija - ' . get_the_title($calculation->post_id)), 35);
+        $purpose = $this->ips_limit($this->ips_clean('Akontacija ' . get_the_title($calculation->post_id)), 35);
         $payload = implode('|', [
             'K:PR',
             'V:01',
