@@ -14,6 +14,7 @@ final class LinkTema_Prijave_Admin {
         add_action('admin_post_linktema_delete_registration', [$this, 'delete_registration']);
         add_action('admin_post_linktema_send_deposit', [$this, 'send_deposit']);
         add_action('admin_post_linktema_send_risk_statement', [$this, 'send_risk_statement']);
+        add_action('admin_post_linktema_reset_risk_statement', [$this, 'reset_risk_statement']);
         add_action('admin_post_linktema_view_risk_statement', [$this, 'view_risk_statement_pdf']);
         add_action('admin_post_linktema_download_risk_statement', [$this, 'download_risk_statement_pdf']);
         add_action('admin_post_linktema_send_trip_info', [$this, 'send_trip_info']);
@@ -24,14 +25,45 @@ final class LinkTema_Prijave_Admin {
         add_action('admin_post_linktema_export_year_emails', [$this, 'export_year_emails']);
         add_action('admin_post_linktema_save_email_settings', [$this, 'save_email_settings']);
         add_action('admin_post_linktema_send_test_email', [$this, 'send_test_email']);
+        add_action('linktema_prijave_cleanup_risk_data', [$this, 'cleanup_expired_risk_data']);
         add_action('template_redirect', [$this, 'render_risk_statement_form'], 1);
         add_action('save_post_post', [$this, 'ensure_calculation_for_post'], 30, 2);
         add_action('before_delete_post', [$this, 'delete_calculation_for_post']);
+
+        if (!wp_next_scheduled('linktema_prijave_cleanup_risk_data')) {
+            wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', 'linktema_prijave_cleanup_risk_data');
+        }
     }
 
     public function register_menu() {
         add_menu_page('Kalkulacije', 'Kalkulacije', 'edit_posts', 'linktema-calculations', [$this, 'render_page'], 'dashicons-clipboard', 25);
         add_submenu_page('linktema-calculations', 'Podešavanja prijava', 'Podešavanja', 'edit_posts', 'linktema-prijave-settings', [$this, 'render_settings_page']);
+    }
+
+    public function cleanup_expired_risk_data() {
+        global $wpdb;
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $cutoff = wp_date('Y-m-d', current_time('timestamp') - (10 * DAY_IN_SECONDS));
+        $calculation_ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT id FROM {$calculations} WHERE COALESCE(end_date, action_date) IS NOT NULL AND COALESCE(end_date, action_date) <= %s",
+            $cutoff
+        ));
+        if (!$calculation_ids) return;
+
+        foreach (array_map('absint', $calculation_ids) as $calculation_id) {
+            $wpdb->update($registrations, [
+                'risk_statement_sent_at' => null,
+                'risk_statement_token_hash' => '',
+                'risk_statement_accepted_at' => null,
+                'risk_identifier_type' => '',
+                'risk_identifier_value' => '',
+                'risk_ice_contact' => '',
+                'risk_signer_name' => '',
+                'risk_document_version' => '',
+                'risk_document_hash' => '',
+            ], ['calculation_id' => $calculation_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
+        }
     }
 
     public function enqueue_assets($hook) {
@@ -566,6 +598,42 @@ final class LinkTema_Prijave_Admin {
             'page' => 'linktema-calculations',
             'calculation_id' => $calculation_id,
             'risk_statement_notice' => $notice,
+        ], admin_url('admin.php')));
+        exit;
+    }
+
+    public function reset_risk_statement() {
+        $registration_id = absint($_GET['registration_id'] ?? 0);
+        $calculation_id = absint($_GET['calculation_id'] ?? 0);
+        if (!$registration_id || !$calculation_id || !current_user_can('edit_posts')) wp_die('Nemate dozvolu za ovu radnju.');
+        check_admin_referer('linktema_reset_risk_statement_' . $registration_id);
+
+        global $wpdb;
+        $calculations = LinkTema_Prijave_Database::calculations_table();
+        $registrations = LinkTema_Prijave_Database::registrations_table();
+        $calculation = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$calculations} WHERE id = %d", $calculation_id));
+        $registration = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$registrations} WHERE id = %d AND calculation_id = %d", $registration_id, $calculation_id));
+        if (!$calculation || !$registration) wp_die('Učesnik ili kalkulacija ne postoje.');
+        if (!current_user_can('edit_post', (int) $calculation->post_id)) wp_die('Nemate dozvolu za ovu radnju.');
+        if (!$registration->email) $this->redirect_to_calculation($calculation_id, 'risk-missing-email');
+
+        $token = bin2hex(random_bytes(32));
+        $wpdb->update($registrations, [
+            'risk_statement_sent_at' => current_time('mysql'),
+            'risk_statement_token_hash' => hash('sha256', $token),
+            'risk_statement_accepted_at' => null,
+            'risk_identifier_type' => '',
+            'risk_identifier_value' => '',
+            'risk_ice_contact' => '',
+            'risk_signer_name' => '',
+            'risk_document_version' => '',
+            'risk_document_hash' => '',
+        ], ['id' => $registration_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
+        $sent = $this->send_risk_statement_link($calculation, $registration, $token);
+        wp_safe_redirect(add_query_arg([
+            'page' => 'linktema-calculations',
+            'calculation_id' => $calculation_id,
+            'risk_statement_notice' => $sent ? 'form-resent' : 'failed',
         ], admin_url('admin.php')));
         exit;
     }

@@ -23,6 +23,7 @@ if ($report_guide instanceof WP_User) {
     <?php if ($deposit_notice === 'missing-email') : ?><div class="notice notice-error"><p>Ovaj učesnik nema unet mejl.</p></div><?php endif; ?>
     <?php if ($risk_statement_notice === 'sent') : ?><div class="notice notice-success is-dismissible"><p>Link za izjavu o rizicima je poslat učesniku.</p></div><?php endif; ?>
     <?php if ($risk_statement_notice === 'pdf-resent') : ?><div class="notice notice-success is-dismissible"><p>PDF potvrda je ponovo poslata učesniku.</p></div><?php endif; ?>
+    <?php if ($risk_statement_notice === 'form-resent') : ?><div class="notice notice-success is-dismissible"><p>Nova forma za izjavu o rizicima je poslata učesniku. Prethodna potvrda je zamenjena novom formom.</p></div><?php endif; ?>
     <?php if ($risk_statement_notice === 'failed') : ?><div class="notice notice-error"><p>Mejl za izjavu o rizicima nije poslat.</p></div><?php endif; ?>
     <?php if ($risk_statement_notice === 'risk-missing-email') : ?><div class="notice notice-error"><p>Ovaj učesnik nema unet mejl.</p></div><?php endif; ?>
     <?php if ($deposit_notice === 'missing-payment-settings') : ?><div class="notice notice-error"><p>Unesi akontaciju, primaoca i broj računa pre slanja.</p></div><?php endif; ?>
@@ -111,6 +112,7 @@ if ($report_guide instanceof WP_User) {
                     $risk_statement_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_send_risk_statement&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_send_risk_statement_' . (int) $registration->id);
                     $risk_pdf_view_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_view_risk_statement&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_risk_statement_pdf_' . (int) $registration->id);
                     $risk_pdf_download_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_download_risk_statement&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_risk_statement_pdf_' . (int) $registration->id);
+                    $risk_statement_reset_url = wp_nonce_url(admin_url('admin-post.php?action=linktema_reset_risk_statement&registration_id=' . (int) $registration->id . '&calculation_id=' . (int) $calculation_id), 'linktema_reset_risk_statement_' . (int) $registration->id);
                     ?>
                     <tr>
                         <td><?php echo esc_html($number++); ?></td>
@@ -127,7 +129,7 @@ if ($report_guide instanceof WP_User) {
                             <?php if ($registration->email) : ?>
                                 <?php if (!empty($registration->deposit_sent_at)) : ?><span class="linktema-deposit-sent" title="Akontacija poslata"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span></span><a class="linktema-send-deposit linktema-send-again" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju ponovo" title="Pošalji akontaciju ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a><?php else : ?><a class="linktema-send-deposit" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju" title="Pošalji akontaciju"><span class="dashicons dashicons-email-alt" aria-hidden="true"></span></a><?php endif; ?>
                                 <?php if (!empty($registration->risk_statement_accepted_at)) : ?>
-                                    <button type="button" class="linktema-risk-sent linktema-open-risk-pdf" data-view-url="<?php echo esc_url($risk_pdf_view_url); ?>" data-download-url="<?php echo esc_url($risk_pdf_download_url); ?>" data-resend-url="<?php echo esc_url($risk_statement_url); ?>" title="Izjava o rizicima prihvaćena — otvori PDF"><span class="dashicons dashicons-media-document" aria-hidden="true"></span></button>
+                                    <button type="button" class="linktema-risk-sent linktema-open-risk-pdf" data-view-url="<?php echo esc_url($risk_pdf_view_url); ?>" data-download-url="<?php echo esc_url($risk_pdf_download_url); ?>" data-resend-url="<?php echo esc_url($risk_statement_url); ?>" data-reset-url="<?php echo esc_url($risk_statement_reset_url); ?>" title="Izjava o rizicima prihvaćena — otvori PDF"><span class="dashicons dashicons-media-document" aria-hidden="true"></span></button>
                                 <?php elseif (!empty($registration->risk_statement_sent_at)) : ?>
                                     <span class="linktema-risk-pending" title="Link za izjavu je poslat; čeka se prihvatanje"><span class="dashicons dashicons-clock" aria-hidden="true"></span></span><a class="linktema-send-risk linktema-send-again" href="<?php echo esc_url($risk_statement_url); ?>" aria-label="Pošalji link za izjavu ponovo" title="Pošalji link za izjavu ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a>
                                 <?php else : ?>
@@ -160,7 +162,7 @@ if ($report_guide instanceof WP_User) {
             <button type="button" class="linktema-modal-close" aria-label="Zatvori" data-linktema-close-risk-pdf>×</button>
             <h2 id="linktema-risk-pdf-title">Prihvaćena izjava o rizicima</h2>
             <iframe id="linktema-risk-pdf-preview" title="Pregled PDF izjave"></iframe>
-            <p class="submit"><a id="linktema-risk-pdf-download" class="button button-primary" href="#">Preuzmi PDF</a> <a id="linktema-risk-pdf-resend" class="button" href="#">Pošalji PDF ponovo</a> <button type="button" class="button" data-linktema-close-risk-pdf>Zatvori</button></p>
+            <p class="submit"><a id="linktema-risk-pdf-download" class="button button-primary" href="#">Preuzmi PDF</a> <a id="linktema-risk-pdf-resend" class="button" href="#">Pošalji PDF ponovo</a> <a id="linktema-risk-form-reset" class="button" href="#" onclick="return confirm('Ovo poništava prihvaćenu izjavu i šalje učesniku novu praznu formu. Nastaviti?');">Pošalji novu formu</a> <button type="button" class="button" data-linktema-close-risk-pdf>Zatvori</button></p>
         </div>
     </div>
 
@@ -347,6 +349,7 @@ if ($report_guide instanceof WP_User) {
         var riskPdfPreview = document.getElementById('linktema-risk-pdf-preview');
         var riskPdfDownload = document.getElementById('linktema-risk-pdf-download');
         var riskPdfResend = document.getElementById('linktema-risk-pdf-resend');
+        var riskFormReset = document.getElementById('linktema-risk-form-reset');
         function closeRiskPdfModal() {
             if (!riskPdfModal) return;
             riskPdfModal.hidden = true;
@@ -354,10 +357,11 @@ if ($report_guide instanceof WP_User) {
         }
         document.querySelectorAll('.linktema-open-risk-pdf').forEach(function (button) {
             button.addEventListener('click', function () {
-                if (!riskPdfModal || !riskPdfPreview || !riskPdfDownload || !riskPdfResend) return;
+                if (!riskPdfModal || !riskPdfPreview || !riskPdfDownload || !riskPdfResend || !riskFormReset) return;
                 riskPdfPreview.src = button.dataset.viewUrl;
                 riskPdfDownload.href = button.dataset.downloadUrl;
                 riskPdfResend.href = button.dataset.resendUrl;
+                riskFormReset.href = button.dataset.resetUrl;
                 riskPdfModal.hidden = false;
             });
         });

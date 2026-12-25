@@ -93,6 +93,7 @@
                     <input id="risk-signer-name" name="risk_statement[signer_name]" value="<?php echo esc_attr($form_values['signer_name']); ?>" required>
                 </div>
             </div>
+            <p class="risk-retention-notice">Podaci uneti u ovu izjavu — broj planinarske kartice/LK, ICE kontakt i potpis — brišu se iz sistema 10 dana nakon završetka akcije.</p>
             <label class="risk-checkbox"><input type="checkbox" name="risk_statement[accepted]" value="1" required> <span>Pročitao/la sam izjavu i prihvatam navedene uslove i rizike.</span></label>
             <button class="risk-submit" type="submit">Prihvatam izjavu</button>
         </form>
