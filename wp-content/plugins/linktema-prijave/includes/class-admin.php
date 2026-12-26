@@ -307,18 +307,21 @@ final class LinkTema_Prijave_Admin {
         $query = "SELECT calculations.* FROM {$table} AS calculations INNER JOIN {$wpdb->posts} AS posts ON posts.ID = calculations.post_id WHERE posts.post_status NOT IN ('trash', 'auto-draft')";
         $active_query = $query . " AND posts.post_status <> 'archived'";
         $archive_query = $query . " AND posts.post_status = 'archived'";
+        // Post Types Order čuva ručno podešen raspored u posts.menu_order.
+        // Isti redosled koristimo i ovde da akcija ne menja položaj između Postova i Kalkulacija.
+        $order_by = ' ORDER BY posts.menu_order ASC, posts.post_date DESC, calculations.id DESC';
         if ($selected_year) {
             $year_condition = ' AND YEAR(calculations.action_date) = ' . $selected_year;
             $active_query .= $year_condition;
             $archive_query .= $year_condition;
         }
         if ($search === '') {
-            $calculations = $wpdb->get_results($active_query . ' ORDER BY calculations.created_at DESC, calculations.id DESC');
-            $past_calculations = $wpdb->get_results($archive_query . ' ORDER BY calculations.created_at DESC, calculations.id DESC');
+            $calculations = $wpdb->get_results($active_query . $order_by);
+            $past_calculations = $wpdb->get_results($archive_query . $order_by);
         } else {
             $like = '%' . $wpdb->esc_like($search) . '%';
-            $calculations = $wpdb->get_results($wpdb->prepare($active_query . ' AND calculations.title LIKE %s ORDER BY calculations.created_at DESC, calculations.id DESC', $like));
-            $past_calculations = $wpdb->get_results($wpdb->prepare($archive_query . ' AND calculations.title LIKE %s ORDER BY calculations.created_at DESC, calculations.id DESC', $like));
+            $calculations = $wpdb->get_results($wpdb->prepare($active_query . ' AND calculations.title LIKE %s' . $order_by, $like));
+            $past_calculations = $wpdb->get_results($wpdb->prepare($archive_query . ' AND calculations.title LIKE %s' . $order_by, $like));
         }
         $participant_counts = [];
         foreach ($wpdb->get_results('SELECT calculation_id, COUNT(*) AS total FROM ' . LinkTema_Prijave_Database::registrations_table() . ' GROUP BY calculation_id') as $count) $participant_counts[(int) $count->calculation_id] = (int) $count->total;
