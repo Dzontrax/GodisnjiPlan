@@ -672,7 +672,7 @@ final class LinkTema_Prijave_Admin {
         ]);
         $pdf = $this->risk_statement_pdf($document, $registration->risk_document_hash ?: $this->risk_statement_document_hash($document));
         if ($pdf === '') wp_die('PDF trenutno nije moguće generisati.');
-        $filename = sanitize_file_name('izjava-o-rizicima-' . $registration->first_name . '-' . $registration->last_name . '.pdf');
+        $filename = 'Izjava o rizicima.pdf';
         nocache_headers();
         header('Content-Type: application/pdf');
         header('Content-Length: ' . strlen($pdf));
@@ -1061,7 +1061,16 @@ final class LinkTema_Prijave_Admin {
         $settings = $this->email_settings();
         $headers = ['Content-Type: text/html; charset=UTF-8'];
         if ($settings['notification_email']) $headers[] = 'Reply-To: ' . $settings['notification_email'];
-        $sent = wp_mail($registration->email, 'Potvrda izjave o rizicima — ' . $title, '<p>U prilogu je popunjena Izjava o rizicima i prihvatanju odgovornosti.</p><p>Ajduk.</p>', $headers, [$file]);
+        $attach_pdf = static function ($phpmailer) use ($file) {
+            try {
+                $phpmailer->addAttachment($file, 'Izjava o rizicima.pdf', 'base64', 'application/pdf');
+            } catch (\Exception $exception) {
+                // wp_mail će prijaviti neuspeh slanja ako mailer ne može da doda prilog.
+            }
+        };
+        add_action('phpmailer_init', $attach_pdf);
+        $sent = wp_mail($registration->email, 'Potvrda izjave o rizicima — ' . $title, '<p>U prilogu je popunjena Izjava o rizicima i prihvatanju odgovornosti.</p><p>Ajduk.</p>', $headers);
+        remove_action('phpmailer_init', $attach_pdf);
         @unlink($file);
         return $sent;
     }
