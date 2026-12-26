@@ -58,12 +58,12 @@
         </section>
     <?php endforeach; ?>
 
-    <p class="risk-statement">Izjava o prihvatanju: Potvrđujem da sam punoletan/na i pravno ovlašćen/a za potpisivanje ove izjave (odnosno da posedujem saglasnost roditelja/staratelja), da sam je iscrpno pročitao/la, razumeo/la i da u svoje ime i u ime svojih naslednika prihvatam sve u njoj navedene uslove.</p>
+    <p id="risk-statement-text" class="risk-statement"><?php echo !empty($document['is_minor']) ? 'Izjava o prihvatanju: Kao roditelj / zakonski zastupnik maloletnog učesnika potvrđujem da sam iscrpno pročitao/la i razumeo/la ovu izjavu, te prihvatam sve u njoj navedene uslove i rizike u ime maloletnog učesnika.' : 'Izjava o prihvatanju: Potvrđujem da sam punoletan/na i pravno ovlašćen/a za potpisivanje ove izjave, da sam je iscrpno pročitao/la, razumeo/la i da u svoje ime i u ime svojih naslednika prihvatam sve u njoj navedene uslove.'; ?></p>
 
     <?php if (!empty($registration->risk_statement_accepted_at)) : ?>
         <div class="risk-accepted">
             <strong>Izjava je prihvaćena i zaključana.</strong><br>
-            Potvrdio/la: <?php echo esc_html($registration->risk_signer_name); ?><br>
+            <?php echo !empty($document['is_minor']) ? 'Potvrdio/la roditelj/staratelj:' : 'Potvrdio/la:'; ?> <?php echo esc_html($registration->risk_signer_name); ?><br>
             Datum i vreme: <?php echo esc_html(wp_date('d.m.Y. H:i', strtotime($registration->risk_statement_accepted_at))); ?>
             <div class="risk-hash">Verifikacioni hash dokumenta: <?php echo esc_html($registration->risk_document_hash); ?></div>
             <p>Podaci se više ne mogu menjati. Ako je potrebna ispravka, kontaktirajte vodiča.</p>
@@ -71,7 +71,7 @@
     <?php else : ?>
         <form method="post" class="risk-form">
             <?php wp_nonce_field('linktema_accept_risk_statement_' . $token); ?>
-            <h2>Potvrda učesnika</h2>
+            <h2><?php echo !empty($document['is_minor']) ? 'Potvrda roditelja / zakonskog zastupnika' : 'Potvrda učesnika'; ?></h2>
             <div class="risk-form-grid">
                 <div class="risk-field">
                     <label for="risk-identifier-type">Identifikacioni dokument</label>
@@ -89,12 +89,12 @@
                     <input id="risk-ice-contact" name="risk_statement[ice_contact]" value="<?php echo esc_attr($form_values['ice_contact']); ?>" placeholder="Ime i telefon" required>
                 </div>
                 <div class="risk-field">
-                    <label for="risk-signer-name">Ime i prezime potvrđivača</label>
+                    <label for="risk-signer-name"><?php echo !empty($document['is_minor']) ? 'Ime i prezime roditelja / zakonskog zastupnika' : 'Ime i prezime potvrđivača'; ?></label>
                     <input id="risk-signer-name" name="risk_statement[signer_name]" value="<?php echo esc_attr($form_values['signer_name']); ?>" required>
                 </div>
             </div>
             <p class="risk-retention-notice">Podaci uneti u ovu izjavu — broj planinarske kartice/LK, ICE kontakt i potpis — brišu se iz sistema 10 dana nakon završetka akcije.</p>
-            <label class="risk-checkbox"><input type="checkbox" name="risk_statement[accepted]" value="1" required> <span>Pročitao/la sam izjavu i prihvatam navedene uslove i rizike.</span></label>
+            <label class="risk-checkbox"><input type="checkbox" name="risk_statement[accepted]" value="1" required> <span><?php echo !empty($document['is_minor']) ? 'Kao roditelj / zakonski zastupnik pročitao/la sam izjavu i prihvatam navedene uslove i rizike.' : 'Pročitao/la sam izjavu i prihvatam navedene uslove i rizike.'; ?></span></label>
             <button class="risk-submit" type="submit">Prihvatam izjavu</button>
         </form>
     <?php endif; ?>

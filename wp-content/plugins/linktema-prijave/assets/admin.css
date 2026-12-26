@@ -511,7 +511,7 @@ button.linktema-risk-sent {
   width: 10%;
 }
 .col-email {
-  width: 12%;
+  width: 11%;
 }
 .col-phone {
   width: 9%;
@@ -523,13 +523,30 @@ button.linktema-risk-sent {
   width: 9%;
 }
 .col-paid {
-  width: 11%;
+  width: 10%;
 }
 .col-remaining {
-  width: 12%;
+  width: 11%;
 }
 .col-action {
-  width: 16%;
+  width: 13%;
+}
+.col-minor {
+  width: 6%;
+}
+.linktema-minor-cell {
+  text-align: center;
+}
+.linktema-calculation-table .linktema-minor-checkbox {
+  width: 16px !important;
+  min-width: 16px !important;
+  height: 16px !important;
+  min-height: 16px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 2px !important;
+  line-height: normal !important;
 }
 .col-height,
 .col-weight {
@@ -542,25 +559,25 @@ button.linktema-risk-sent {
   width: 9%;
 }
 .linktema-calculation-table:has(.col-height) .col-email {
-  width: 11%;
-}
-.linktema-calculation-table:has(.col-height) .col-phone {
-  width: 9%;
-}
-.linktema-calculation-table:has(.col-height) .col-transport {
-  width: 9%;
-}
-.linktema-calculation-table:has(.col-height) .col-price {
-  width: 9%;
-}
-.linktema-calculation-table:has(.col-height) .col-paid {
   width: 10%;
 }
+.linktema-calculation-table:has(.col-height) .col-phone {
+  width: 8%;
+}
+.linktema-calculation-table:has(.col-height) .col-transport {
+  width: 8%;
+}
+.linktema-calculation-table:has(.col-height) .col-price {
+  width: 8%;
+}
+.linktema-calculation-table:has(.col-height) .col-paid {
+  width: 9%;
+}
 .linktema-calculation-table:has(.col-height) .col-remaining {
-  width: 13%;
+  width: 11%;
 }
 .linktema-calculation-table:has(.col-height) .col-action {
-  width: 5%;
+  width: 6%;
 }
 .linktema-table-scroll .linktema-calculation-table:has(.col-height) {
   min-width: 1000px;

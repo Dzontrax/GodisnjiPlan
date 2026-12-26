@@ -56,13 +56,14 @@ final class LinkTema_Prijave_Admin {
                 'risk_statement_sent_at' => null,
                 'risk_statement_token_hash' => '',
                 'risk_statement_accepted_at' => null,
+                'risk_is_minor' => 0,
                 'risk_identifier_type' => '',
                 'risk_identifier_value' => '',
                 'risk_ice_contact' => '',
                 'risk_signer_name' => '',
                 'risk_document_version' => '',
                 'risk_document_hash' => '',
-            ], ['calculation_id' => $calculation_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
+            ], ['calculation_id' => $calculation_id], ['%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
         }
     }
 
@@ -444,10 +445,10 @@ final class LinkTema_Prijave_Admin {
         $rows = isset($_POST['linktema_registrations']) && is_array($_POST['linktema_registrations']) ? wp_unslash($_POST['linktema_registrations']) : [];
         foreach ($rows as $id => $row) {
             $data = $this->registration_data($row);
-            if ($data) $wpdb->update($registrations, $data, ['id' => absint($id), 'calculation_id' => $calculation_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f'], ['%d', '%d']);
+            if ($data) $wpdb->update($registrations, $data, ['id' => absint($id), 'calculation_id' => $calculation_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%d'], ['%d', '%d']);
         }
         $new = $this->registration_data(wp_unslash($_POST['linktema_new_registration'] ?? []));
-        if ($new) $wpdb->insert($registrations, array_merge($new, ['post_id' => (int) $calculation->post_id, 'calculation_id' => $calculation_id, 'created_at' => current_time('mysql'), 'created_by' => get_current_user_id()]), ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%s', '%d']);
+        if ($new) $wpdb->insert($registrations, array_merge($new, ['post_id' => (int) $calculation->post_id, 'calculation_id' => $calculation_id, 'created_at' => current_time('mysql'), 'created_by' => get_current_user_id()]), ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%d', '%s', '%d']);
         wp_safe_redirect(add_query_arg(['page' => 'linktema-calculations', 'calculation_id' => $calculation_id], admin_url('admin.php')));
         exit;
     }
@@ -666,6 +667,7 @@ final class LinkTema_Prijave_Admin {
             'identifier_value' => $registration->risk_identifier_value,
             'ice_contact' => $registration->risk_ice_contact,
             'signer_name' => $registration->risk_signer_name,
+            'is_minor' => !empty($registration->risk_is_minor),
             'accepted_at' => $registration->risk_statement_accepted_at,
         ]);
         $pdf = $this->risk_statement_pdf($document, $registration->risk_document_hash ?: $this->risk_statement_document_hash($document));
@@ -964,6 +966,7 @@ final class LinkTema_Prijave_Admin {
 
         $notice = '';
         $error = '';
+        $input = [];
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($registration->risk_statement_accepted_at)) {
             check_admin_referer('linktema_accept_risk_statement_' . $token);
             $input = wp_unslash($_POST['risk_statement'] ?? []);
@@ -971,22 +974,25 @@ final class LinkTema_Prijave_Admin {
             $identifier_value = sanitize_text_field($input['identifier_value'] ?? '');
             $ice_contact = sanitize_text_field($input['ice_contact'] ?? '');
             $signer_name = sanitize_text_field($input['signer_name'] ?? '');
+            $is_minor = !empty($registration->risk_is_minor) ? 1 : 0;
             if (!in_array($identifier_type, ['pss_card', 'id_card'], true) || $identifier_value === '' || $ice_contact === '' || $signer_name === '' || empty($input['accepted'])) {
                 $error = 'Popuni sva polja i potvrdi da prihvataš izjavu.';
             } else {
                 $accepted_at = current_time('mysql');
-                $document = $this->risk_statement_document_data($calculation, $registration, compact('identifier_type', 'identifier_value', 'ice_contact', 'signer_name', 'accepted_at'));
+                $document = $this->risk_statement_document_data($calculation, $registration, compact('identifier_type', 'identifier_value', 'ice_contact', 'signer_name', 'is_minor', 'accepted_at'));
                 $document_hash = $this->risk_statement_document_hash($document);
                 $wpdb->update($registrations, [
                     'risk_statement_accepted_at' => $accepted_at,
+                    'risk_is_minor' => $is_minor,
                     'risk_identifier_type' => $identifier_type,
                     'risk_identifier_value' => $identifier_value,
                     'risk_ice_contact' => $ice_contact,
                     'risk_signer_name' => $signer_name,
                     'risk_document_version' => $document['version'],
                     'risk_document_hash' => $document_hash,
-                ], ['id' => $registration->id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
+                ], ['id' => $registration->id], ['%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s'], ['%d']);
                 $registration->risk_statement_accepted_at = $accepted_at;
+                $registration->risk_is_minor = $is_minor;
                 $registration->risk_identifier_type = $identifier_type;
                 $registration->risk_identifier_value = $identifier_value;
                 $registration->risk_ice_contact = $ice_contact;
@@ -998,10 +1004,11 @@ final class LinkTema_Prijave_Admin {
         }
 
         $form_values = [
-            'identifier_type' => $registration->risk_identifier_type ?: 'pss_card',
-            'identifier_value' => $registration->risk_identifier_value,
-            'ice_contact' => $registration->risk_ice_contact,
-            'signer_name' => $registration->risk_signer_name,
+            'identifier_type' => $input['identifier_type'] ?? ($registration->risk_identifier_type ?: 'pss_card'),
+            'identifier_value' => $input['identifier_value'] ?? $registration->risk_identifier_value,
+            'ice_contact' => $input['ice_contact'] ?? $registration->risk_ice_contact,
+            'signer_name' => $input['signer_name'] ?? $registration->risk_signer_name,
+            'is_minor' => !empty($registration->risk_is_minor),
         ];
         $document = $this->risk_statement_document_data($calculation, $registration, $form_values);
         $sections = $this->risk_statement_sections();
@@ -1017,10 +1024,13 @@ final class LinkTema_Prijave_Admin {
     private function send_risk_statement_link($calculation, $registration, $token) {
         $settings = $this->email_settings();
         $url = add_query_arg('est_risk', rawurlencode($token), home_url('/'));
-        $name = trim($registration->first_name);
+        $name = !empty($registration->risk_is_minor) ? '' : trim($registration->first_name);
+        $participant_name = trim($registration->first_name . ' ' . $registration->last_name);
         $title = html_entity_decode(wp_strip_all_tags(get_the_title($calculation->post_id)), ENT_QUOTES, get_bloginfo('charset'));
         $body = '<p>Pozdrav' . ($name ? ' ' . esc_html($name) : '') . ',</p>';
-        $body .= '<p>Molimo da pre akcije <strong>' . esc_html($title) . '</strong> popunite i prihvatite Izjavu o rizicima i prihvatanju odgovornosti.</p>';
+        $body .= !empty($registration->risk_is_minor)
+            ? '<p>Molimo da za maloletnog učesnika <strong>' . esc_html($participant_name) . '</strong> pre akcije <strong>' . esc_html($title) . '</strong> popunite i prihvatite Izjavu o rizicima i prihvatanju odgovornosti.</p>'
+            : '<p>Molimo da pre akcije <strong>' . esc_html($title) . '</strong> popunite i prihvatite Izjavu o rizicima i prihvatanju odgovornosti.</p>';
         $body .= '<p><a href="' . esc_url($url) . '">Otvori izjavu o rizicima</a></p>';
         $body .= '<p>Link je namenjen samo vama. Nakon potvrde dobićete popunjen PDF mejlom.</p><p>Ajduk.</p>';
         $headers = ['Content-Type: text/html; charset=UTF-8'];
@@ -1034,6 +1044,7 @@ final class LinkTema_Prijave_Admin {
             'identifier_value' => $registration->risk_identifier_value,
             'ice_contact' => $registration->risk_ice_contact,
             'signer_name' => $registration->risk_signer_name,
+            'is_minor' => !empty($registration->risk_is_minor),
             'accepted_at' => $registration->risk_statement_accepted_at,
         ]);
         $pdf = $this->risk_statement_pdf($document, $registration->risk_document_hash ?: $this->risk_statement_document_hash($document));
@@ -1082,6 +1093,7 @@ final class LinkTema_Prijave_Admin {
             'identifier_value' => (string) ($input['identifier_value'] ?? ''),
             'ice_contact' => (string) ($input['ice_contact'] ?? ''),
             'signer_name' => (string) ($input['signer_name'] ?? ''),
+            'is_minor' => !empty($input['is_minor']),
             'accepted_at' => (string) ($input['accepted_at'] ?? ''),
         ];
     }
@@ -1144,8 +1156,18 @@ final class LinkTema_Prijave_Admin {
             foreach ($section['items'] as $item) $html .= '<p>- ' . $escape($item) . '</p>';
             $html .= '</div>';
         }
-        $html .= '<div class="statement">Izjava o prihvatanju: Potvrđujem da sam punoletan/na i pravno ovlašćen/a za potpisivanje ove izjave (odnosno da posedujem saglasnost roditelja/staratelja), da sam je iscrpno pročitao/la, razumeo/la i da u svoje ime i u ime svojih naslednika prihvatam sve u njoj navedene uslove.</div>';
-        $html .= '<div class="signatures"><div class="signature-row"><div class="signature"><span class="signature-name">' . $escape($document['signer_name']) . '</span><br><span class="signature-line">Potpis učesnika planinarske ture<br>(Za punoletna lica)</span><br><span class="signature-hash">' . $escape($document_hash) . '</span></div><div class="signature right"><span class="signature-line">Potpis roditelja / zakonskog zastupnika<br>(Obavezno ako je učesnik maloletan)</span></div></div><div class="legal">Dokument je usklađen sa Zakonom o sportu RS, Pravilnikom o bezbednosti PSS-a i Zakonom o obligacionim odnosima RS.</div></div></div></body></html>';
+        $acceptance_statement = !empty($document['is_minor'])
+            ? 'Izjava o prihvatanju: Kao roditelj / zakonski zastupnik maloletnog učesnika potvrđujem da sam iscrpno pročitao/la i razumeo/la ovu izjavu, te prihvatam sve u njoj navedene uslove i rizike u ime maloletnog učesnika.'
+            : 'Izjava o prihvatanju: Potvrđujem da sam punoletan/na i pravno ovlašćen/a za potpisivanje ove izjave, da sam je iscrpno pročitao/la, razumeo/la i da u svoje ime i u ime svojih naslednika prihvatam sve u njoj navedene uslove.';
+        $html .= '<div class="statement">' . $escape($acceptance_statement) . '</div>';
+        $participant_signature = '<span class="signature-line">Potpis učesnika planinarske ture<br>(Za punoletna lica)</span>';
+        $guardian_signature = '<span class="signature-line">Potpis roditelja / zakonskog zastupnika<br>(Obavezno ako je učesnik maloletan)</span>';
+        if (!empty($document['is_minor'])) {
+            $guardian_signature = '<span class="signature-name">' . $escape($document['signer_name']) . '</span><br>' . $guardian_signature . '<br><span class="signature-hash">' . $escape($document_hash) . '</span>';
+        } else {
+            $participant_signature = '<span class="signature-name">' . $escape($document['signer_name']) . '</span><br>' . $participant_signature . '<br><span class="signature-hash">' . $escape($document_hash) . '</span>';
+        }
+        $html .= '<div class="signatures"><div class="signature-row"><div class="signature">' . $participant_signature . '</div><div class="signature right">' . $guardian_signature . '</div></div><div class="legal">Dokument je usklađen sa Zakonom o sportu RS, Pravilnikom o bezbednosti PSS-a i Zakonom o obligacionim odnosima RS.</div></div></div></body></html>';
         return $html;
     }
 
@@ -1334,7 +1356,7 @@ final class LinkTema_Prijave_Admin {
         if ($first_name === '' && $last_name === '') return null;
         $transport = sanitize_key($row['transport'] ?? 'sopstveni_prevoz');
         if (!in_array($transport, ['nas_prevoz', 'sopstveni_prevoz'], true)) $transport = 'sopstveni_prevoz';
-        return ['first_name' => $first_name, 'last_name' => $last_name, 'email' => sanitize_email($row['email'] ?? ''), 'phone' => sanitize_text_field($row['phone'] ?? ''), 'height' => sanitize_text_field($row['height'] ?? ''), 'weight' => sanitize_text_field($row['weight'] ?? ''), 'transport' => $transport, 'paid' => $this->money_value($row['paid'] ?? '')];
+        return ['first_name' => $first_name, 'last_name' => $last_name, 'email' => sanitize_email($row['email'] ?? ''), 'phone' => sanitize_text_field($row['phone'] ?? ''), 'height' => sanitize_text_field($row['height'] ?? ''), 'weight' => sanitize_text_field($row['weight'] ?? ''), 'transport' => $transport, 'paid' => $this->money_value($row['paid'] ?? ''), 'risk_is_minor' => !empty($row['is_minor']) ? 1 : 0];
     }
 
     private function email_settings() {

@@ -2,7 +2,7 @@
 defined('ABSPATH') || exit;
 
 final class LinkTema_Prijave_Database {
-    const VERSION = '0.3.24';
+    const VERSION = '0.3.26';
 
     public static function registrations_table() {
         global $wpdb;
@@ -31,6 +31,7 @@ final class LinkTema_Prijave_Database {
             risk_statement_sent_at datetime NULL,
             risk_statement_token_hash char(64) NOT NULL DEFAULT '',
             risk_statement_accepted_at datetime NULL,
+            risk_is_minor tinyint(1) NOT NULL DEFAULT 0,
             risk_identifier_type varchar(20) NOT NULL DEFAULT '',
             risk_identifier_value varchar(100) NOT NULL DEFAULT '',
             risk_ice_contact varchar(190) NOT NULL DEFAULT '',
@@ -78,7 +79,8 @@ final class LinkTema_Prijave_Database {
         self::add_column($registrations, 'risk_statement_sent_at', 'datetime NULL AFTER deposit_sent_at');
         self::add_column($registrations, 'risk_statement_token_hash', "char(64) NOT NULL DEFAULT '' AFTER risk_statement_sent_at");
         self::add_column($registrations, 'risk_statement_accepted_at', 'datetime NULL AFTER risk_statement_token_hash');
-        self::add_column($registrations, 'risk_identifier_type', "varchar(20) NOT NULL DEFAULT '' AFTER risk_statement_accepted_at");
+        self::add_column($registrations, 'risk_is_minor', 'tinyint(1) NOT NULL DEFAULT 0 AFTER risk_statement_accepted_at');
+        self::add_column($registrations, 'risk_identifier_type', "varchar(20) NOT NULL DEFAULT '' AFTER risk_is_minor");
         self::add_column($registrations, 'risk_identifier_value', "varchar(100) NOT NULL DEFAULT '' AFTER risk_identifier_type");
         self::add_column($registrations, 'risk_ice_contact', "varchar(190) NOT NULL DEFAULT '' AFTER risk_identifier_value");
         self::add_column($registrations, 'risk_signer_name', "varchar(190) NOT NULL DEFAULT '' AFTER risk_ice_contact");
