@@ -25,12 +25,12 @@
     <?php if (($list_notice ?? '') === 'no-calculations-selected') : ?><div class="notice notice-warning is-dismissible"><p>Prvo odaberi najmanje jednu akciju.</p></div><?php endif; ?>
     <?php if (($list_notice ?? '') === 'no-bulk-action') : ?><div class="notice notice-warning is-dismissible"><p>Prvo izaberi bulk akciju.</p></div><?php endif; ?>
 
-    <?php $render_table = static function ($items, $empty_message, $is_past = false) use ($participant_counts) { ?>
+    <?php $render_table = static function ($items, $empty_message, $is_past = false) use ($participant_counts, $guide_names) { ?>
         <table class="widefat striped">
-            <thead><tr><?php if ($is_past) : ?><th class="check-column"><input type="checkbox" class="linktema-select-all" aria-label="Odaberi sve akcije"></th><?php endif; ?><th>Akcija</th><th>Termin</th><th>Status</th><th>Učesnici</th><th></th></tr></thead>
+            <thead><tr><?php if ($is_past) : ?><th class="check-column"><input type="checkbox" class="linktema-select-all" aria-label="Odaberi sve akcije"></th><?php endif; ?><th>Akcija</th><th>Termin</th><th>Vodič</th><th>Status</th><th>Učesnici</th><th></th></tr></thead>
             <tbody>
             <?php if (empty($items)) : ?>
-                <tr><td colspan="<?php echo $is_past ? '6' : '5'; ?>"><?php echo esc_html($empty_message); ?></td></tr>
+                <tr><td colspan="<?php echo $is_past ? '7' : '6'; ?>"><?php echo esc_html($empty_message); ?></td></tr>
             <?php endif; ?>
             <?php foreach ($items as $calculation) : ?>
                 <?php
@@ -50,6 +50,7 @@
                     <?php if ($is_past) : ?><th class="check-column"><input type="checkbox" name="calculation_ids[]" value="<?php echo esc_attr((int) $calculation->id); ?>" aria-label="Odaberi akciju <?php echo esc_attr(get_the_title($calculation->post_id)); ?>"></th><?php endif; ?>
                     <td><a href="<?php echo esc_url(add_query_arg(['page' => 'linktema-calculations', 'calculation_id' => (int) $calculation->id], admin_url('admin.php'))); ?>"><?php echo esc_html(get_the_title($calculation->post_id)); ?></a></td>
                     <td><?php echo esc_html($term ?: '—'); ?></td>
+                    <td><?php echo esc_html($guide_names[(int) $calculation->id] ?? '—'); ?></td>
                     <td><?php if ($is_cancelled) : ?><span class="linktema-cancelled-status">Otkazano</span><br><span class="description"><?php echo esc_html($cancellation_reason); ?></span><?php else : ?>—<?php endif; ?></td>
                     <td><?php echo esc_html($participant_counts[(int) $calculation->id] ?? 0); ?></td>
                     <td><a class="linktema-delete-calculation" href="<?php echo esc_url($delete_url); ?>" title="Obriši kalkulaciju" aria-label="Obriši kalkulaciju" onclick="return confirm('Obrisati kalkulaciju i sve njene učesnike? Post akcije ostaje.');">×</a></td>

@@ -326,6 +326,10 @@ final class LinkTema_Prijave_Admin {
         }
         $participant_counts = [];
         foreach ($wpdb->get_results('SELECT calculation_id, COUNT(*) AS total FROM ' . LinkTema_Prijave_Database::registrations_table() . ' GROUP BY calculation_id') as $count) $participant_counts[(int) $count->calculation_id] = (int) $count->total;
+        $guide_names = [];
+        foreach (array_merge($calculations, $past_calculations) as $calculation) {
+            $guide_names[(int) $calculation->id] = $this->guide_names_for_action((int) $calculation->post_id);
+        }
         $year_registrations = $this->email_export_registrations($selected_year ?: null);
         $year_stats = [
             'registrations' => $this->registration_count_for_year($selected_year ?: null),
