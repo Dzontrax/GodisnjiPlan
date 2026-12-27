@@ -2,7 +2,7 @@
 /**
  * Plugin Name: LinkTema Plan Migration
  * Description: Prenos postojećih planova i uvoz novih tura iz LinkTema Tour JSON fajla.
- * Version: 0.2.0
+ * Version: 0.2.1
  * Author: LinkTema
  */
 
@@ -57,7 +57,9 @@ final class LinkTema_Plan_Migration {
             <form method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="linktema_preview_plan_import">
                 <?php wp_nonce_field('linktema_preview_plan_import'); ?>
-                <input type="file" name="linktema_plan_bundle" accept=".zip,application/zip,.json,application/json" required>
+                <p><label for="linktema-plan-bundle"><strong>Fajl</strong></label><br><input id="linktema-plan-bundle" type="file" name="linktema_plan_bundle" accept=".zip,application/zip,.json,application/json"></p>
+                <p><strong>ili nalepi Tour JSON</strong></p>
+                <textarea id="linktema-plan-json" name="linktema_plan_json" class="large-text code" rows="14" placeholder='{"format":"linktema-tour-generator","tours":[...]}'></textarea>
                 <?php submit_button('Pregledaj import', 'secondary', 'submit', false); ?>
             </form>
 
@@ -141,6 +143,16 @@ final class LinkTema_Plan_Migration {
     public function preview_import() {
         if (!current_user_can('manage_options')) wp_die('Nemate dozvolu za ovu radnju.');
         check_admin_referer('linktema_preview_plan_import');
+        $pasted_json = trim((string) wp_unslash($_POST['linktema_plan_json'] ?? ''));
+        if ($pasted_json !== '') {
+            $tour_bundle = json_decode($pasted_json, true);
+            $bundle = $this->normalize_tour_generator_bundle($tour_bundle);
+            if (!$bundle) $this->redirect('invalid');
+            $this->store_bundle_for_current_user(['bundle' => $bundle]);
+            wp_safe_redirect(add_query_arg(['page' => 'linktema-plan-migration', 'migration_preview' => 1], admin_url('tools.php')));
+            exit;
+        }
+
         if (empty($_FILES['linktema_plan_bundle']['tmp_name'])) $this->redirect('upload-failed');
         require_once ABSPATH . 'wp-admin/includes/file.php';
         $upload = wp_handle_upload($_FILES['linktema_plan_bundle'], [
@@ -156,9 +168,7 @@ final class LinkTema_Plan_Migration {
             $this->redirect('invalid');
         }
 
-        $old = $this->bundle_for_current_user();
-        if ($old && !empty($old['path']) && $old['path'] !== $upload['file']) @unlink($old['path']);
-        set_transient(self::TRANSIENT_PREFIX . get_current_user_id(), ['path' => $upload['file'], 'bundle' => $bundle], HOUR_IN_SECONDS);
+        $this->store_bundle_for_current_user(['path' => $upload['file'], 'bundle' => $bundle]);
         wp_safe_redirect(add_query_arg(['page' => 'linktema-plan-migration', 'migration_preview' => 1], admin_url('tools.php')));
         exit;
     }
@@ -167,15 +177,16 @@ final class LinkTema_Plan_Migration {
         if (!current_user_can('manage_options')) wp_die('Nemate dozvolu za ovu radnju.');
         check_admin_referer('linktema_import_missing_plans');
         $stored = $this->bundle_for_current_user();
-        if (!$stored || empty($stored['path']) || !is_readable($stored['path'])) $this->redirect('invalid');
-        $bundle = $this->read_bundle($stored['path']);
+        if (!$stored) $this->redirect('invalid');
+        $path = !empty($stored['path']) ? (string) $stored['path'] : '';
+        $bundle = !empty($stored['bundle']) && is_array($stored['bundle']) ? $stored['bundle'] : ($path && is_readable($path) ? $this->read_bundle($path) : null);
         if (!$bundle) $this->redirect('invalid');
 
         $zip = null;
-        if ($this->bundle_uses_zip($stored['path'])) {
+        if ($path && $this->bundle_uses_zip($path)) {
             if (!class_exists('ZipArchive')) $this->redirect('zip-unavailable');
             $zip = new ZipArchive();
-            if ($zip->open($stored['path']) !== true) $this->redirect('invalid');
+            if ($zip->open($path) !== true) $this->redirect('invalid');
         }
         $created = 0;
         $skipped = 0;
@@ -190,7 +201,7 @@ final class LinkTema_Plan_Migration {
             $created++;
         }
         if ($zip instanceof ZipArchive) $zip->close();
-        @unlink($stored['path']);
+        if ($path) @unlink($path);
         delete_transient(self::TRANSIENT_PREFIX . get_current_user_id());
         wp_safe_redirect(add_query_arg([
             'page' => 'linktema-plan-migration',
@@ -448,6 +459,12 @@ final class LinkTema_Plan_Migration {
     private function bundle_for_current_user() {
         $stored = get_transient(self::TRANSIENT_PREFIX . get_current_user_id());
         return is_array($stored) ? $stored : null;
+    }
+
+    private function store_bundle_for_current_user($stored) {
+        $old = $this->bundle_for_current_user();
+        if ($old && !empty($old['path']) && (!isset($stored['path']) || $old['path'] !== $stored['path'])) @unlink($old['path']);
+        set_transient(self::TRANSIENT_PREFIX . get_current_user_id(), $stored, HOUR_IN_SECONDS);
     }
 
     private function preview_data($stored) {
