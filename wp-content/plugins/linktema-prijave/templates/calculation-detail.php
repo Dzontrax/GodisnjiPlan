@@ -17,7 +17,7 @@ if ($report_guide instanceof WP_User) {
 <div class="wrap linktema-calculation-detail">
     <h1>Kalkulacija: <?php echo esc_html(get_the_title($calculation->post_id)); ?></h1>
     <p><a href="<?php echo esc_url(admin_url('admin.php?page=linktema-calculations')); ?>">← Sve kalkulacije</a> &nbsp;|&nbsp; Akcija: <strong><?php echo esc_html(get_the_title($calculation->post_id)); ?></strong></p>
-    <p><strong>Još slobodnih mesta u kombiju:</strong> <span id="linktema-free-seats" data-capacity="<?php echo esc_attr($van_passenger_seats); ?>"><?php echo esc_html(max(0, $van_passenger_seats - $van_passengers)); ?></span> <span class="description">(maksimalno <?php echo esc_html($van_passenger_seats); ?> učesnika + vodič)</span></p>
+    <p data-transport-types="van rental" <?php if ($transport['type'] === 'flight') echo 'hidden'; ?>><strong>Još slobodnih mesta u kombiju:</strong> <span id="linktema-free-seats" data-capacity="<?php echo esc_attr($van_passenger_seats); ?>"><?php echo esc_html(max(0, $van_passenger_seats - $passengers)); ?></span> <span class="description">(maksimalno <?php echo esc_html($van_passenger_seats); ?> učesnika + vodič)</span></p>
     <?php if ($deposit_notice === 'sent') : ?><div class="notice notice-success is-dismissible"><p>Akontacija je poslata mejlom.</p></div><?php endif; ?>
     <?php if ($deposit_notice === 'failed') : ?><div class="notice notice-error"><p>Mejl za akontaciju nije poslat.</p></div><?php endif; ?>
     <?php if ($deposit_notice === 'missing-email') : ?><div class="notice notice-error"><p>Ovaj učesnik nema unet mejl.</p></div><?php endif; ?>
@@ -63,28 +63,58 @@ if ($report_guide instanceof WP_User) {
             </div>
             <details class="linktema-transport-costs" open>
                 <summary>Troškovi prevoza</summary>
-                <div class="linktema-transport-costs-fields">
-                    <p class="linktema-own-price-field">
+                <input type="hidden" name="transport_type" id="linktema-transport-type" value="<?php echo esc_attr($transport['type']); ?>">
+                <div class="linktema-calculation-tabs linktema-transport-tabs" role="tablist" aria-label="Vrsta prevoza">
+                    <?php foreach (self::TRANSPORT_TYPES as $type => $label) :
+                        $active = $transport['type'] === $type;
+                        ?>
+                        <button type="button" role="tab" id="linktema-transport-tab-<?php echo esc_attr($type); ?>"
+                            class="linktema-calculation-tab<?php echo $active ? ' active' : ''; ?>" data-mode="<?php echo esc_attr($type); ?>"
+                            aria-selected="<?php echo $active ? 'true' : 'false'; ?>" aria-controls="linktema-transport-panel"
+                            tabindex="<?php echo $active ? '0' : '-1'; ?>"><?php echo esc_html($label); ?></button>
+                    <?php endforeach; ?>
+                </div>
+                <div class="linktema-transport-costs-fields" id="linktema-transport-panel" role="tabpanel" aria-labelledby="linktema-transport-tab-<?php echo esc_attr($transport['type']); ?>">
+                    <?php
+                    $transport_fields = [
+                        'estimated_distance' => ['Kilometraža (km)', ['van', 'rental']],
+                        'fuel_price' => ['Cena goriva (RSD/l)', ['van', 'rental']],
+                        'toll_cost' => ['Putarina (RSD)', ['van', 'rental']],
+                        'van_rental_cost' => ['Ukupan najam (RSD)', ['rental']],
+                        'flight_ticket_cost' => ['Povratna karta (RSD)', ['flight']],
+                        'flight_extra_cost' => ['Dodaci po osobi (RSD)', ['flight']],
+                    ];
+                    foreach ($transport_fields as $field => [$label, $types]) :
+                        $field_id = 'linktema-' . str_replace('_', '-', $field);
+                        ?>
+                        <p class="linktema-own-price-field" data-transport-types="<?php echo esc_attr(implode(' ', $types)); ?>" <?php if (!in_array($transport['type'], $types, true)) echo 'hidden'; ?>>
+                            <label for="<?php echo esc_attr($field_id); ?>"><strong><?php echo esc_html($label); ?></strong></label>
+                            <input id="<?php echo esc_attr($field_id); ?>" name="<?php echo esc_attr($field); ?>" type="number" min="0" step="0.01" value="<?php echo esc_attr((float) ($calculation->$field ?? 0) ?: ''); ?>" placeholder="0">
+                        </p>
+                    <?php endforeach; ?>
+                    <p class="linktema-own-price-field linktema-surcharge-field">
                         <label for="linktema-transport-surcharge"><strong>Doplata za prevoz (RSD)</strong></label>
-                        <span class="linktema-help" tabindex="0" data-tooltip="Puna cena prevoza ÷ <?php echo esc_attr($settings['van_surcharge_passengers']); ?> (broj osoba iz Podešavanja → Prevoz). Doplatu možeš ručno izmeniti." aria-label="Pomoć">?</span><br>
+                        <?php
+                        $divisor = (int) $settings['van_surcharge_passengers'];
+                        $surcharge_help = [
+                            'van' => "Kilometraža × cena po km ÷ $divisor (Podešavanja → Prevoz).",
+                            'rental' => "(Najam + gorivo + putarina) ÷ $divisor (Podešavanja → Prevoz). Ako najam uključuje gorivo, ostavi kilometražu praznu.",
+                            'flight' => 'Povratna karta + dodaci po osobi (npr. prtljag ili transfer).',
+                        ];
+                        foreach ($surcharge_help as $type => $help) : ?>
+                            <span class="linktema-help" tabindex="0" data-transport-types="<?php echo esc_attr($type); ?>" <?php if ($transport['type'] !== $type) echo 'hidden'; ?> data-tooltip="<?php echo esc_attr($help); ?> Važi samo za „Naš“. Doplatu možeš ručno izmeniti." aria-label="<?php echo esc_attr($help); ?>">?</span>
+                        <?php endforeach; ?><br>
                         <input id="linktema-transport-surcharge" name="transport_surcharge" type="number" min="0" step="0.01" data-passengers="<?php echo esc_attr($settings['van_surcharge_passengers']); ?>" value="<?php echo esc_attr($transport_surcharge); ?>">
                         <input id="linktema-transport-surcharge-is-manual" name="transport_surcharge_is_manual" type="hidden" value="<?php echo !empty($calculation->transport_surcharge_is_manual) ? '1' : '0'; ?>">
-                    </p>
-                    <p class="linktema-own-price-field">
-                        <label for="linktema-estimated-distance"><strong>Kilometraža (km)</strong></label><br>
-                        <input id="linktema-estimated-distance" name="estimated_distance" type="number" min="0" step="0.1" value="<?php echo esc_attr((float) $calculation->estimated_distance ?: ''); ?>" placeholder="npr. 450"> km
-                    </p>
-                    <p class="linktema-own-price-field">
-                        <label for="linktema-toll-cost"><strong>Putarina (RSD)</strong></label><br>
-                        <input id="linktema-toll-cost" name="toll_cost" type="number" min="0" step="1" value="<?php echo esc_attr((float) $calculation->toll_cost ?: ''); ?>" placeholder="npr. 2500">
+                        <button type="button" class="button-link" id="linktema-auto-surcharge" <?php if (empty($calculation->transport_surcharge_is_manual)) echo 'hidden'; ?>>Vrati automatski obračun</button>
                     </p>
                 </div>
-            <div class="description linktema-transport-cost-estimate" data-consumption="<?php echo esc_attr((float) $settings['van_consumption']); ?>" data-fuel-price="<?php echo esc_attr((float) $settings['fuel_price']); ?>" data-cost-per-km="<?php echo esc_attr((float) $settings['van_cost_per_km']); ?>">
-                <div><strong>Trošak prevoza:</strong> <span id="linktema-transport-cost-total"><?php echo esc_html($this->money_label($transport_cost_estimate)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Procenjena kilometraža iz ove kalkulacije × potrošnja i cena goriva iz Podešavanja → Prevoz, plus putarina iz ove kalkulacije." aria-label="Pomoć">?</span></div>
-                <div><strong>Puna cena:</strong> <span id="linktema-transport-full-price"><?php echo esc_html($this->money_label($full_transport_price)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Procenjena kilometraža iz ove kalkulacije × cena po kilometru iz Podešavanja → Prevoz." aria-label="Pomoć">?</span></div>
-                <div><strong>Prihod od prevoza:</strong> <span id="linktema-transport-revenue"><?php echo esc_html($this->money_label($transport_revenue)); ?> RSD</span> (Naš: <span id="linktema-van-passengers"><?php echo esc_html($van_passengers); ?></span>) <span class="linktema-help" tabindex="0" data-tooltip="Doplata po osobi × broj učesnika sa opcijom „Naš” u tabeli." aria-label="Pomoć">?</span></div>
-                <div><strong>Razlika (profit):</strong> <span id="linktema-transport-profit"><?php echo esc_html(number_format_i18n($transport_profit, 0)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Prihod od prevoza minus trošak goriva i putarina." aria-label="Pomoć">?</span></div>
-            </div>
+                <div class="description linktema-transport-cost-estimate" data-consumption="<?php echo esc_attr((float) $settings['van_consumption']); ?>" data-cost-per-km="<?php echo esc_attr((float) $settings['van_cost_per_km']); ?>">
+                    <div><strong>Trošak prevoza:</strong> <span id="linktema-transport-cost-total"><?php echo esc_html($this->money_label($transport['cost'])); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Za kombi unesi prosečnu cenu litra za celu rutu. Potrošnja je iz Podešavanja → Prevoz. Na gorivo se dodaju putarina i eventualni najam. Kod aviona se cena po osobi množi brojem putnika sa opcijom „Naš“." aria-label="Pomoć">?</span></div>
+                    <div data-transport-types="van" <?php if ($transport['type'] !== 'van') echo 'hidden'; ?>><strong>Puna cena:</strong> <span id="linktema-transport-full-price"><?php echo esc_html($this->money_label($transport['full_price'])); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Kilometraža × cena po kilometru iz Podešavanja → Prevoz." aria-label="Pomoć">?</span></div>
+                    <div><strong>Prihod od prevoza:</strong> <span id="linktema-transport-revenue"><?php echo esc_html($this->money_label($transport['revenue'])); ?> RSD</span> (Naš: <span id="linktema-van-passengers"><?php echo esc_html($passengers); ?></span>) <span class="linktema-help" tabindex="0" data-tooltip="Doplata po osobi × broj učesnika sa opcijom „Naš“ u tabeli." aria-label="Pomoć">?</span></div>
+                    <div><strong>Razlika (profit):</strong> <span id="linktema-transport-profit"><?php echo esc_html(number_format_i18n($transport['profit'], 0)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Prihod od prevoza minus stvarni trošak prevoza." aria-label="Pomoć">?</span></div>
+                </div>
             </details>
             <?php if ($ips_qr['image']) : ?>
                 <div class="linktema-ips-qr"><img src="data:image/png;base64,<?php echo esc_attr($ips_qr['image']); ?>" alt="NBS IPS QR za akontaciju"></div>

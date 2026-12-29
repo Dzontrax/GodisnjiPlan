@@ -317,6 +317,44 @@
 .linktema-transport-costs .linktema-own-price-field {
   margin: 0;
 }
+.linktema-calculation-detail [data-transport-types][hidden],
+#linktema-auto-surcharge[hidden] {
+  display: none;
+}
+.linktema-surcharge-field {
+  grid-column: 1 / -1;
+}
+.linktema-transport-tabs {
+  margin: 14px 12px 0;
+  flex-wrap: nowrap;
+}
+.linktema-transport-tabs .linktema-calculation-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 4px !important;
+  font: inherit;
+  cursor: pointer;
+  text-wrap: balance;
+}
+.linktema-transport-tabs .linktema-calculation-tab.active {
+  font-weight: 600;
+}
+.linktema-transport-tabs .linktema-calculation-tab:focus-visible {
+  outline: 2px solid #2271b1;
+  outline-offset: -3px;
+}
+.linktema-transport-costs-fields > [data-transport-types] {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+.linktema-transport-costs .linktema-surcharge-field input {
+  max-width: 125px;
+}
+#linktema-auto-surcharge {
+  margin: 4px 0 0 6px;
+}
 .linktema-transport-costs .linktema-own-price-field input {
   width: 65%;
 }

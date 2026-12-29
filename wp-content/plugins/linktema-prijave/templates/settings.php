@@ -44,7 +44,6 @@
                 </td>
             </tr>
             <tr><th><label for="van_consumption">Potrošnja</label></th><td><input id="van_consumption" name="linktema_email_settings[van_consumption]" type="number" min="0" step="0.1" value="<?php echo esc_attr($settings['van_consumption'] ?: ''); ?>"> l / 100 km</td></tr>
-            <tr><th><label for="fuel_price">Cena goriva</label></th><td><input id="fuel_price" name="linktema_email_settings[fuel_price]" type="number" min="0" step="0.01" value="<?php echo esc_attr($settings['fuel_price'] ?: ''); ?>"> RSD / l</td></tr>
             <tr><th><label for="van_cost_per_km">Cena po kilometru</label></th><td><input id="van_cost_per_km" name="linktema_email_settings[van_cost_per_km]" type="number" min="0" step="0.01" value="<?php echo esc_attr($settings['van_cost_per_km'] ?: ''); ?>"> RSD / km<p class="description">Trošak po kilometru koji želiš da koristiš u budućoj kalkulaciji prevoza.</p></td></tr>
         </table>
         </div>

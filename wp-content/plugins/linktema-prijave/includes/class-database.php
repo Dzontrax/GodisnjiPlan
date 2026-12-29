@@ -2,7 +2,7 @@
 defined('ABSPATH') || exit;
 
 final class LinkTema_Prijave_Database {
-    const VERSION = '0.3.26';
+    const VERSION = '0.3.29';
 
     public static function registrations_table() {
         global $wpdb;
@@ -48,7 +48,12 @@ final class LinkTema_Prijave_Database {
             own_transport_price decimal(10,2) NOT NULL DEFAULT 0.00,
             transport_surcharge decimal(10,2) NOT NULL DEFAULT 0.00,
             transport_surcharge_is_manual tinyint(1) NOT NULL DEFAULT 0,
+            transport_type varchar(16) NOT NULL DEFAULT 'van',
+            van_rental_cost decimal(10,2) NOT NULL DEFAULT 0.00,
+            flight_ticket_cost decimal(10,2) NOT NULL DEFAULT 0.00,
+            flight_extra_cost decimal(10,2) NOT NULL DEFAULT 0.00,
             estimated_distance decimal(10,2) NOT NULL DEFAULT 0.00,
+            fuel_price decimal(10,2) DEFAULT NULL,
             toll_cost decimal(10,2) NOT NULL DEFAULT 0.00,
             deposit_amount decimal(10,2) NOT NULL DEFAULT 0.00,
             trip_info_subject varchar(255) NOT NULL DEFAULT '',
@@ -64,7 +69,12 @@ final class LinkTema_Prijave_Database {
         self::add_column($calculations, 'own_transport_price', 'decimal(10,2) NOT NULL DEFAULT 0.00 AFTER exchange_rate');
         self::add_column($calculations, 'transport_surcharge', 'decimal(10,2) NOT NULL DEFAULT 0.00 AFTER own_transport_price');
         self::add_column($calculations, 'transport_surcharge_is_manual', 'tinyint(1) NOT NULL DEFAULT 0 AFTER transport_surcharge');
+        self::add_column($calculations, 'transport_type', "varchar(16) NOT NULL DEFAULT 'van'");
+        self::add_column($calculations, 'van_rental_cost', 'decimal(10,2) NOT NULL DEFAULT 0.00');
+        self::add_column($calculations, 'flight_ticket_cost', 'decimal(10,2) NOT NULL DEFAULT 0.00');
+        self::add_column($calculations, 'flight_extra_cost', 'decimal(10,2) NOT NULL DEFAULT 0.00');
         self::add_column($calculations, 'estimated_distance', 'decimal(10,2) NOT NULL DEFAULT 0.00 AFTER transport_surcharge');
+        self::add_column($calculations, 'fuel_price', 'decimal(10,2) DEFAULT NULL AFTER estimated_distance');
         self::add_column($calculations, 'toll_cost', 'decimal(10,2) NOT NULL DEFAULT 0.00 AFTER estimated_distance');
         self::add_column($calculations, 'deposit_amount', 'decimal(10,2) NOT NULL DEFAULT 0.00 AFTER own_transport_price');
         self::add_column($calculations, 'trip_info_subject', "varchar(255) NOT NULL DEFAULT '' AFTER deposit_amount");
@@ -87,6 +97,14 @@ final class LinkTema_Prijave_Database {
         self::add_column($registrations, 'risk_document_version', "varchar(20) NOT NULL DEFAULT '' AFTER risk_signer_name");
         self::add_column($registrations, 'risk_document_hash', "char(64) NOT NULL DEFAULT '' AFTER risk_document_version");
         self::migrate_legacy_rows();
+        // Snapshot the old shared price once. New calculations start without a price.
+        $settings = get_option('linktema_prijave_email_settings', []);
+        if (isset($settings['fuel_price'])) {
+            $price = max(0, (float) $settings['fuel_price']);
+            if ($wpdb->update($calculations, ['fuel_price' => $price], ['fuel_price' => null], ['%f']) === false) return;
+            unset($settings['fuel_price']);
+            update_option('linktema_prijave_email_settings', $settings);
+        }
         update_option('linktema_prijave_version', self::VERSION);
     }
 
