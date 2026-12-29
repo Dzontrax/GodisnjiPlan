@@ -142,6 +142,21 @@ if (!function_exists('tw_meta')) {
   }
 }
 
+/** Novi nacrti i uvezeni planovi ne moraju još imati ACF referencu za kontakt kluba. */
+function linktema_plan_contact_data($post_id) {
+    $saved = get_field('contact_data', $post_id);
+    if (is_string($saved) && trim($saved) !== '') return $saved;
+
+    foreach (acf_get_field_groups(['post_id' => $post_id]) as $group) {
+        foreach (acf_get_fields($group) ?: [] as $field) {
+            if ($field['name'] === 'contact_data') {
+                return (string) ($field['default_value'] ?? '');
+            }
+        }
+    }
+    return '';
+}
+
 /** Datum akcije iz novih ACF Date Picker polja, uz hero_date rezervu za stare akcije. */
 function linktema_action_date_object($post_id, $field_name) {
     $value = function_exists('get_field') ? get_field($field_name, $post_id, false) : get_post_meta($post_id, $field_name, true);

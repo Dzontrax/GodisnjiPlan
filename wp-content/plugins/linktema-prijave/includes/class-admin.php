@@ -92,6 +92,7 @@ final class LinkTema_Prijave_Admin {
         $settings_tab = sanitize_key($_POST['linktema_settings_tab'] ?? '') === 'transport' ? 'transport' : 'email';
         $settings = [
             'notification_email' => sanitize_email($input['notification_email'] ?? ''),
+            'plan_pdf_email' => sanitize_email($input['plan_pdf_email'] ?? ''),
             'recipient_name' => sanitize_text_field($input['recipient_name'] ?? ''),
             'account_number' => sanitize_text_field($input['account_number'] ?? ''),
             'exchange_rate' => $this->money_value($input['exchange_rate'] ?? '') ?: 118,
@@ -1390,6 +1391,7 @@ final class LinkTema_Prijave_Admin {
     private function email_settings() {
         $defaults = [
             'notification_email' => '',
+            'plan_pdf_email' => '',
             'recipient_name' => '',
             'account_number' => '',
             'exchange_rate' => 118,

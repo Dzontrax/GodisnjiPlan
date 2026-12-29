@@ -1,0 +1,60 @@
+@page { margin: 12mm 0; }
+@page :first { margin-top: 0; }
+html { font-size: 16px; }
+body { margin: 0; color: #212529; font: 16px/1.5 Raleway, "DejaVu Sans", sans-serif; }
+p, ul, ol { margin: 0 0 14px; }
+ul, ol { padding-left: 28px; }
+a { color: #0d6efd; text-decoration: none; }
+h1, h2, h3, h4, h5, h6 {
+    margin: 15px 0 8px; font-family: Kanit, "DejaVu Sans", sans-serif; font-weight: bold;
+    line-height: 1.2; page-break-after: avoid;
+}
+h1 { text-transform: uppercase; }
+h3 { font-size: 28px; }
+h4 { font-size: 24px; }
+img { max-width: 100%; height: auto; max-height: 225mm; }
+figure, .wp-caption { max-width: 100%; margin: 0 auto 14px; page-break-inside: avoid; }
+table { max-width: 100%; border-collapse: collapse; }
+td, th { vertical-align: top; }
+.text-muted, .tw-photo-credit { color: #6c757d; }
+.mb-2 { margin-bottom: 7px; }
+.mb-3 { margin-bottom: 14px; }
+.mb-4 { margin-bottom: 21px; }
+.mt-1 { margin-top: 4px; }
+.mt-3 { margin-top: 14px; }
+.mt-5 { margin-top: 26px; }
+.mt-5 > h3, .mt-5 > .mt-3 { margin-top: 0; }
+.mt-5 > .tw-hr { margin-bottom: 18px; }
+.tw-doc-header { background: #204177; height: 184px; position: relative; }
+.tw-doc-logo { position: absolute; right: 30px; top: 37px; }
+.tw-doc-logo img { width: 110px; }
+.tw-doc-badge {
+    position: absolute; top: 0; left: 68px; width: 90px; height: 121px;
+    background: #4a8fc2; text-align: center; color: white;
+}
+.tw-doc-badge:after {
+    content: ""; position: absolute; top: 120px; left: 0; width: 0; height: 0;
+    border-left: 45px solid #4a8fc2; border-right: 45px solid #4a8fc2;
+    border-bottom: 45px solid #204177;
+}
+.tw-year { display: block; padding-top: 39px; font: bold 34px Raleway; }
+.p-md-5 { padding: 42px 44px 0; }
+.tw-plan-ending { page-break-inside: avoid; }
+.tw-plan-note, .tw-plan-note > :first-child { page-break-before: avoid; }
+.tw-plan-note p, .tw-plan-note li { page-break-inside: avoid; }
+.tw-plan-note .tw-note-item { margin: 0 0 6px; padding-left: 16px; text-indent: -16px; }
+.tw-plan-ending .tw-doc-footer { margin-left: -44px; margin-right: -44px; }
+.tw-single-title-wrap { width: 465px; margin: 0 auto; text-align: center; page-break-inside: avoid; }
+.tw-hr { width: 110px; border: 0; border-top: 4px solid #2784fc; margin: 0 0 33px; page-break-after: avoid; }
+.tw-single-title-wrap .tw-hr { margin: 18px auto !important; }
+.tw-hero-image { margin: 15px -44px 29px; page-break-inside: avoid; text-align: center; }
+.tw-hero-img { width: auto; max-height: 138mm; vertical-align: top; }
+.tw-photo-credit { margin: 7px 14px 0; font-size: 11px; text-align: left; }
+.row.align-items-center { display: table; width: 100%; page-break-inside: avoid; margin-bottom: 42px; }
+.col-md-8, .col-md-4 { display: table-cell; vertical-align: middle; }
+.col-md-8 { width: 68%; }
+.col-md-4 { text-align: right; }
+.col-md-4 img { width: 138px !important; height: 138px !important; border-radius: 50%; }
+.tw-doc-footer { margin-top: 20px; background: #204177; color: white; padding: 20px 30px; page-break-inside: avoid; line-height: 1.35; }
+.tw-doc-footer p, .tw-doc-footer span, .tw-doc-footer a { color: white !important; margin: 0; }
+.tw-doc-footer .text-start { width: 50%; }

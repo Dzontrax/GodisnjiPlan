@@ -17,6 +17,12 @@
         <div id="linktema-settings-email" class="linktema-settings-panel" role="tabpanel"<?php echo $settings_tab === 'transport' ? ' hidden' : ''; ?>>
         <table class="form-table" role="presentation">
             <tr><th><label for="notification_email">Mejl za nove prijave</label></th><td><input class="regular-text" id="notification_email" name="linktema_email_settings[notification_email]" type="email" value="<?php echo esc_attr($settings['notification_email']); ?>"><p class="description">Na ovaj mejl stiže obaveštenje o svakoj novoj prijavi.</p></td></tr>
+            <tr>
+                <th><label for="plan_pdf_email">Mejl za slanje plana (PDF)</label></th>
+                <td><input class="regular-text" id="plan_pdf_email" name="linktema_email_settings[plan_pdf_email]" type="email" value="<?php echo esc_attr($settings['plan_pdf_email']); ?>">
+                    <p class="description">Podrazumevana adresa primaoca. Možeš je promeniti u postu za pojedinačno slanje.</p>
+                </td>
+            </tr>
             <tr><th><label for="recipient_name">Primalac uplate</label></th><td><input class="regular-text" id="recipient_name" name="linktema_email_settings[recipient_name]" value="<?php echo esc_attr($settings['recipient_name']); ?>"></td></tr>
             <tr><th><label for="account_number">Broj tekućeg računa</label></th><td><input class="regular-text" id="account_number" name="linktema_email_settings[account_number]" value="<?php echo esc_attr($settings['account_number']); ?>"></td></tr>
             <tr><th><label for="exchange_rate">Kurs EUR</label></th><td><input id="exchange_rate" name="linktema_email_settings[exchange_rate]" type="number" min="0.01" step="0.01" value="<?php echo esc_attr($settings['exchange_rate']); ?>"> RSD<p class="description">Koristi se za preračunavanje cene akcije iz EUR u RSD.</p></td></tr>
