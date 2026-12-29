@@ -2,6 +2,9 @@
 defined('ABSPATH') || exit;
 
 final class LinkTema_Prijave_Admin {
+    private const DEFAULT_SURCHARGE_PASSENGERS = 6;
+    private const MAX_VAN_PASSENGERS = 8;
+
     private $plugin_file;
 
     public function __construct($plugin_file) {
@@ -71,7 +74,7 @@ final class LinkTema_Prijave_Admin {
         if (!in_array($hook, ['toplevel_page_linktema-calculations', 'kalkulacije_page_linktema-prijave-settings'], true)) return;
         $url = plugin_dir_url($this->plugin_file);
         wp_enqueue_style('linktema-prijave-admin', $url . 'assets/admin.css', [], LinkTema_Prijave_Database::VERSION);
-        wp_enqueue_script('linktema-prijave-admin', $url . 'assets/admin.js', [], LinkTema_Prijave_Database::VERSION, true);
+        wp_enqueue_script('linktema-prijave-admin', $url . 'assets/admin.js', [], filemtime(dirname(__DIR__) . '/assets/admin.js'), true);
     }
 
     public function render_settings_page() {
@@ -97,7 +100,8 @@ final class LinkTema_Prijave_Admin {
             'sender_name' => sanitize_text_field($input['sender_name'] ?? 'Prijava sa sajta'),
             'confirmation_text' => sanitize_textarea_field($input['confirmation_text'] ?? ''),
             'contact_phone' => sanitize_text_field($input['contact_phone'] ?? ''),
-            'van_passenger_seats' => min(50, max(1, absint($input['van_passenger_seats'] ?? 7))),
+            'van_passenger_seats' => min(self::MAX_VAN_PASSENGERS, max(1, (int) ($input['van_passenger_seats'] ?? 7))),
+            'van_surcharge_passengers' => $this->surcharge_passengers($input['van_surcharge_passengers'] ?? null),
             'van_consumption' => $this->money_value($input['van_consumption'] ?? ''),
             'fuel_price' => $this->money_value($input['fuel_price'] ?? ''),
             'van_cost_per_km' => $this->money_value($input['van_cost_per_km'] ?? ''),
@@ -356,7 +360,6 @@ final class LinkTema_Prijave_Admin {
         }
         $registrations = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . LinkTema_Prijave_Database::registrations_table() . ' WHERE calculation_id = %d ORDER BY created_at ASC, id ASC', $calculation_id));
         $base_price = $this->action_price_rsd($calculation->post_id);
-        $transport_surcharge = (float) $calculation->transport_surcharge;
         $settings = $this->email_settings();
         $deposit_amount = (float) $calculation->deposit_amount ?: (float) $settings['deposit_amount'];
         $deposit_notice = sanitize_key($_GET['deposit_notice'] ?? '');
@@ -398,19 +401,15 @@ final class LinkTema_Prijave_Admin {
         $ips_qr = $this->ips_qr_for_calculation($calculation, $deposit_amount, $settings);
         $needs_height_weight = $this->requires_height_weight($calculation->post_id);
         $summary_offset = $needs_height_weight ? '63%' : '57%';
-        $total_price = 0;
-        $van_passengers = 0;
-        $van_passenger_seats = max(1, absint($settings['van_passenger_seats']));
+        $van_passengers = count(array_keys(array_column($registrations, 'transport'), 'nas_prevoz', true));
+        $van_passenger_seats = $settings['van_passenger_seats'];
         $fuel_cost = ((float) $calculation->estimated_distance / 100) * (float) $settings['van_consumption'] * (float) $settings['fuel_price'];
         $transport_cost_estimate = $fuel_cost + (float) $calculation->toll_cost;
-        $full_transport_price = (float) $calculation->estimated_distance * (float) $settings['van_cost_per_km'];
-        $calculated_transport_surcharge = round($full_transport_price / 6, 2);
-        if (empty($calculation->transport_surcharge_is_manual)) $transport_surcharge = $calculated_transport_surcharge;
-        $transport_profit = ($transport_surcharge * 6) - $transport_cost_estimate;
-        foreach ($registrations as $registration) {
-            $total_price += $base_price + ($registration->transport === 'nas_prevoz' ? $transport_surcharge : 0);
-            $van_passengers += $registration->transport === 'nas_prevoz' ? 1 : 0;
-        }
+        $full_transport_price = (float) $calculation->estimated_distance * $settings['van_cost_per_km'];
+        $transport_surcharge = $this->transport_surcharge($calculation, $settings);
+        $transport_revenue = $transport_surcharge * $van_passengers;
+        $transport_profit = $transport_revenue - $transport_cost_estimate;
+        $total_price = $base_price * count($registrations) + $transport_revenue;
         $export_url = wp_nonce_url(
             admin_url('admin-post.php?action=linktema_export_calculation&calculation_id=' . $calculation_id),
             'linktema_export_calculation_' . $calculation_id
@@ -435,8 +434,13 @@ final class LinkTema_Prijave_Admin {
         }
         $estimated_distance = $this->money_value($_POST['estimated_distance'] ?? '');
         $transport_surcharge_is_manual = !empty($_POST['transport_surcharge_is_manual']) ? 1 : 0;
-        $wpdb->update($calculations, [
+        $transport = (object) [
             'transport_surcharge' => $this->money_value($_POST['transport_surcharge'] ?? ''),
+            'transport_surcharge_is_manual' => $transport_surcharge_is_manual,
+            'estimated_distance' => $estimated_distance,
+        ];
+        $wpdb->update($calculations, [
+            'transport_surcharge' => $this->transport_surcharge($transport, $this->email_settings()),
             'transport_surcharge_is_manual' => $transport_surcharge_is_manual,
             'estimated_distance' => $estimated_distance,
             'toll_cost' => $this->money_value($_POST['toll_cost'] ?? ''),
@@ -1265,7 +1269,7 @@ final class LinkTema_Prijave_Admin {
         if (!$calculation) wp_die('Kalkulacija ne postoji.');
         $registrations = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . LinkTema_Prijave_Database::registrations_table() . ' WHERE calculation_id = %d ORDER BY created_at ASC, id ASC', $calculation_id));
         $base_price = $this->action_price_rsd($calculation->post_id);
-        $transport_surcharge = (float) $calculation->transport_surcharge;
+        $transport_surcharge = $this->transport_surcharge($calculation, $this->email_settings());
         $technical = $this->requires_height_weight($calculation->post_id);
         $filename = sanitize_title(get_the_title($calculation->post_id)) ?: 'kalkulacija';
 
@@ -1372,6 +1376,17 @@ final class LinkTema_Prijave_Admin {
         return ['first_name' => $first_name, 'last_name' => $last_name, 'email' => sanitize_email($row['email'] ?? ''), 'phone' => sanitize_text_field($row['phone'] ?? ''), 'height' => sanitize_text_field($row['height'] ?? ''), 'weight' => sanitize_text_field($row['weight'] ?? ''), 'transport' => $transport, 'paid' => $this->money_value($row['paid'] ?? ''), 'risk_is_minor' => !empty($row['is_minor']) ? 1 : 0];
     }
 
+    private function surcharge_passengers($value) {
+        $count = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        return $count === false ? self::DEFAULT_SURCHARGE_PASSENGERS : $count;
+    }
+
+    private function transport_surcharge($calculation, $settings) {
+        if (!empty($calculation->transport_surcharge_is_manual)) return (float) $calculation->transport_surcharge;
+        $full_price = (float) $calculation->estimated_distance * $settings['van_cost_per_km'];
+        return round($full_price / $settings['van_surcharge_passengers'], 2);
+    }
+
     private function email_settings() {
         $defaults = [
             'notification_email' => '',
@@ -1384,11 +1399,15 @@ final class LinkTema_Prijave_Admin {
             'confirmation_text' => 'Hvala za prijavu.',
             'contact_phone' => '',
             'van_passenger_seats' => 7,
+            'van_surcharge_passengers' => self::DEFAULT_SURCHARGE_PASSENGERS,
             'van_consumption' => 0,
             'fuel_price' => 0,
             'van_cost_per_km' => 0,
         ];
-        return wp_parse_args(get_option('linktema_prijave_email_settings', []), $defaults);
+        $settings = wp_parse_args(get_option('linktema_prijave_email_settings', []), $defaults);
+        $settings['van_passenger_seats'] = min(self::MAX_VAN_PASSENGERS, max(1, (int) $settings['van_passenger_seats']));
+        $settings['van_surcharge_passengers'] = $this->surcharge_passengers($settings['van_surcharge_passengers']);
+        return $settings;
     }
 
     private function guide_email_for_action($post_id) {

@@ -17,7 +17,7 @@ if ($report_guide instanceof WP_User) {
 <div class="wrap linktema-calculation-detail">
     <h1>Kalkulacija: <?php echo esc_html(get_the_title($calculation->post_id)); ?></h1>
     <p><a href="<?php echo esc_url(admin_url('admin.php?page=linktema-calculations')); ?>">← Sve kalkulacije</a> &nbsp;|&nbsp; Akcija: <strong><?php echo esc_html(get_the_title($calculation->post_id)); ?></strong></p>
-    <p><strong>Još slobodnih mesta u kombiju:</strong> <?php echo esc_html(max(0, $van_passenger_seats - $van_passengers)); ?> <span class="description">(maksimalno <?php echo esc_html($van_passenger_seats); ?> učesnika + vodič)</span></p>
+    <p><strong>Još slobodnih mesta u kombiju:</strong> <span id="linktema-free-seats" data-capacity="<?php echo esc_attr($van_passenger_seats); ?>"><?php echo esc_html(max(0, $van_passenger_seats - $van_passengers)); ?></span> <span class="description">(maksimalno <?php echo esc_html($van_passenger_seats); ?> učesnika + vodič)</span></p>
     <?php if ($deposit_notice === 'sent') : ?><div class="notice notice-success is-dismissible"><p>Akontacija je poslata mejlom.</p></div><?php endif; ?>
     <?php if ($deposit_notice === 'failed') : ?><div class="notice notice-error"><p>Mejl za akontaciju nije poslat.</p></div><?php endif; ?>
     <?php if ($deposit_notice === 'missing-email') : ?><div class="notice notice-error"><p>Ovaj učesnik nema unet mejl.</p></div><?php endif; ?>
@@ -66,8 +66,8 @@ if ($report_guide instanceof WP_User) {
                 <div class="linktema-transport-costs-fields">
                     <p class="linktema-own-price-field">
                         <label for="linktema-transport-surcharge"><strong>Doplata za prevoz (RSD)</strong></label>
-                        <span class="linktema-help" tabindex="0" data-tooltip="Automatski predlog: puna cena prevoza podeljena na 6. Po potrebi možeš ručno ispraviti vrednost. Dodaje se samo učesnicima sa opcijom „Naš prevoz”." aria-label="Pomoć">?</span><br>
-                        <input id="linktema-transport-surcharge" name="transport_surcharge" type="number" min="0" step="0.01" value="<?php echo esc_attr($transport_surcharge ?: ''); ?>">
+                        <span class="linktema-help" tabindex="0" data-tooltip="Puna cena prevoza ÷ <?php echo esc_attr($settings['van_surcharge_passengers']); ?> (broj osoba iz Podešavanja → Prevoz). Doplatu možeš ručno izmeniti." aria-label="Pomoć">?</span><br>
+                        <input id="linktema-transport-surcharge" name="transport_surcharge" type="number" min="0" step="0.01" data-passengers="<?php echo esc_attr($settings['van_surcharge_passengers']); ?>" value="<?php echo esc_attr($transport_surcharge); ?>">
                         <input id="linktema-transport-surcharge-is-manual" name="transport_surcharge_is_manual" type="hidden" value="<?php echo !empty($calculation->transport_surcharge_is_manual) ? '1' : '0'; ?>">
                     </p>
                     <p class="linktema-own-price-field">
@@ -82,7 +82,8 @@ if ($report_guide instanceof WP_User) {
             <div class="description linktema-transport-cost-estimate" data-consumption="<?php echo esc_attr((float) $settings['van_consumption']); ?>" data-fuel-price="<?php echo esc_attr((float) $settings['fuel_price']); ?>" data-cost-per-km="<?php echo esc_attr((float) $settings['van_cost_per_km']); ?>">
                 <div><strong>Trošak prevoza:</strong> <span id="linktema-transport-cost-total"><?php echo esc_html($this->money_label($transport_cost_estimate)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Procenjena kilometraža iz ove kalkulacije × potrošnja i cena goriva iz Podešavanja → Prevoz, plus putarina iz ove kalkulacije." aria-label="Pomoć">?</span></div>
                 <div><strong>Puna cena:</strong> <span id="linktema-transport-full-price"><?php echo esc_html($this->money_label($full_transport_price)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Procenjena kilometraža iz ove kalkulacije × cena po kilometru iz Podešavanja → Prevoz." aria-label="Pomoć">?</span></div>
-                <div><strong>Razlika (profit):</strong> <span id="linktema-transport-profit"><?php echo esc_html($this->money_label($transport_profit)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Ukupno naplaćena doplata za prevoz (doplata × 6) minus trošak prevoza. Kada je doplata automatska, jednaka je punoj ceni prevoza podeljenoj na 6." aria-label="Pomoć">?</span></div>
+                <div><strong>Prihod od prevoza:</strong> <span id="linktema-transport-revenue"><?php echo esc_html($this->money_label($transport_revenue)); ?> RSD</span> (Naš: <span id="linktema-van-passengers"><?php echo esc_html($van_passengers); ?></span>) <span class="linktema-help" tabindex="0" data-tooltip="Doplata po osobi × broj učesnika sa opcijom „Naš” u tabeli." aria-label="Pomoć">?</span></div>
+                <div><strong>Razlika (profit):</strong> <span id="linktema-transport-profit"><?php echo esc_html(number_format_i18n($transport_profit, 0)); ?> RSD</span> <span class="linktema-help" tabindex="0" data-tooltip="Prihod od prevoza minus trošak goriva i putarina." aria-label="Pomoć">?</span></div>
             </div>
             </details>
             <?php if ($ips_qr['image']) : ?>
@@ -259,47 +260,6 @@ if ($report_guide instanceof WP_User) {
 
     <script>
     document.addEventListener('DOMContentLoaded', function () {
-        var transportEstimate = document.querySelector('.linktema-transport-cost-estimate');
-        var distanceInput = document.getElementById('linktema-estimated-distance');
-        var tollInput = document.getElementById('linktema-toll-cost');
-            var surchargeInput = document.getElementById('linktema-transport-surcharge');
-            var surchargeIsManualInput = document.getElementById('linktema-transport-surcharge-is-manual');
-            var applyingSurcharge = false;
-        if (transportEstimate && distanceInput && tollInput) {
-            var consumption = parseFloat(transportEstimate.dataset.consumption) || 0;
-            var fuelPrice = parseFloat(transportEstimate.dataset.fuelPrice) || 0;
-            var costPerKm = parseFloat(transportEstimate.dataset.costPerKm) || 0;
-            var total = document.getElementById('linktema-transport-cost-total');
-            var fullPrice = document.getElementById('linktema-transport-full-price');
-            var profit = document.getElementById('linktema-transport-profit');
-            var number = function (value) { return (parseFloat(String(value).replace(',', '.')) || 0); };
-            var label = function (value) { return Math.round(value).toLocaleString('sr-RS') + ' RSD'; };
-            var updateTransportEstimate = function (resetSurcharge) {
-                var fuel = (number(distanceInput.value) / 100) * consumption * fuelPrice;
-                var distance = number(distanceInput.value) * costPerKm;
-                var toll = number(tollInput.value);
-                var transportCost = fuel + toll;
-                if (surchargeInput && (!surchargeIsManualInput || surchargeIsManualInput.value !== '1' || resetSurcharge)) {
-                    applyingSurcharge = true;
-                    surchargeInput.value = (distance / 6).toFixed(2);
-                    surchargeInput.dispatchEvent(new Event('input', { bubbles: true }));
-                    applyingSurcharge = false;
-                    if (surchargeIsManualInput) surchargeIsManualInput.value = '0';
-                }
-                var transportRevenue = surchargeInput ? number(surchargeInput.value) * 6 : distance;
-                total.textContent = label(transportCost);
-                fullPrice.textContent = label(distance);
-                profit.textContent = label(transportRevenue - transportCost);
-            };
-            distanceInput.addEventListener('input', function () { updateTransportEstimate(true); });
-            tollInput.addEventListener('input', function () { updateTransportEstimate(false); });
-            if (surchargeInput && surchargeIsManualInput) surchargeInput.addEventListener('input', function () {
-                if (!applyingSurcharge) {
-                    surchargeIsManualInput.value = '1';
-                    updateTransportEstimate(false);
-                }
-            });
-        }
         var cancelledCheckbox = document.getElementById('linktema-is-cancelled');
         var cancellationReasonInput = document.getElementById('linktema-cancellation-reason');
         var cancellationEmailButton = document.getElementById('linktema-open-cancellation-email');
