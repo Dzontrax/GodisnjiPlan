@@ -2,7 +2,7 @@
 /**
  * Plugin Name: EST Prijave
  * Description: Evidencija učesnika, kalkulacije i obaveštenja za akcije.
- * Version: 0.3.27
+ * Version: 0.3.29
  * Author: Extreme Summit Team
  * Text Domain: linktema-prijave
  */
