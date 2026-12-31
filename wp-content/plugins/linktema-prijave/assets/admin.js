@@ -1,6 +1,20 @@
 document.addEventListener("DOMContentLoaded", function () {
   const form = document.getElementById("linktema-calculation-form");
   if (!form) return;
+  const picker = form.querySelector(".linktema-column-picker");
+  const table = form.querySelector(".linktema-calculation-table");
+  const choices = Array.from(picker.querySelectorAll('input[type="checkbox"]'));
+  function updateColumns() {
+    choices.forEach((choice, index) => {
+      table.querySelectorAll("tr").forEach((row) => {
+        if (row.children[index]) row.children[index].hidden = !choice.checked;
+      });
+      const column = table.querySelectorAll("col")[index];
+      if (column) column.style.display = choice.checked ? "" : "none";
+    });
+  }
+  choices.forEach((choice) => choice.addEventListener("change", updateColumns));
+  updateColumns();
 
   const surcharge = document.getElementById("linktema-transport-surcharge");
   const manual = document.getElementById("linktema-transport-surcharge-is-manual");

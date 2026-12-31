@@ -498,6 +498,10 @@ button.linktema-risk-sent {
 .linktema-calculation-table td {
   padding: 4px 3px;
 }
+.linktema-calculation-table [hidden] { display: none !important; }
+.linktema-column-picker { margin: 12px 0; }
+.linktema-column-picker label { display: inline-block; margin: 8px 12px 0 0; }
+.linktema-calculation-detail input[type="checkbox"] { border: 1px solid #8c8f94 !important; }
 .linktema-calculation-table input,
 .linktema-calculation-table select {
   box-sizing: border-box;
