@@ -2,7 +2,7 @@
 defined('ABSPATH') || exit;
 
 final class LinkTema_Prijave_Database {
-    const VERSION = '0.3.29';
+    const VERSION = '0.3.30';
 
     public static function registrations_table() {
         global $wpdb;
@@ -26,6 +26,7 @@ final class LinkTema_Prijave_Database {
             first_name varchar(100) NOT NULL, last_name varchar(100) NOT NULL,
             email varchar(190) NOT NULL DEFAULT '', phone varchar(50) NOT NULL DEFAULT '',
             height varchar(20) NOT NULL DEFAULT '', weight varchar(20) NOT NULL DEFAULT '',
+            participant_note text NULL,
             transport varchar(30) NOT NULL, paid decimal(10,2) NOT NULL DEFAULT 0.00,
             deposit_sent_at datetime NULL,
             risk_statement_sent_at datetime NULL,
@@ -84,6 +85,7 @@ final class LinkTema_Prijave_Database {
         self::add_column($calculations, 'is_cancelled', 'tinyint(1) NOT NULL DEFAULT 0 AFTER deposit_amount');
         self::add_column($calculations, 'cancellation_reason', 'text NULL AFTER is_cancelled');
         self::add_column($registrations, 'height', "varchar(20) NOT NULL DEFAULT '' AFTER phone");
+        self::add_column($registrations, 'participant_note', 'text NULL');
         self::add_column($registrations, 'weight', "varchar(20) NOT NULL DEFAULT '' AFTER height");
         self::add_column($registrations, 'deposit_sent_at', 'datetime NULL AFTER paid');
         self::add_column($registrations, 'risk_statement_sent_at', 'datetime NULL AFTER deposit_sent_at');

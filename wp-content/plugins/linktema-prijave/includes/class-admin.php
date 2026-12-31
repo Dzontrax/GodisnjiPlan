@@ -405,6 +405,9 @@ final class LinkTema_Prijave_Admin {
         $action_report = $this->action_report_data($calculation, $registrations);
         $ips_qr = $this->ips_qr_for_calculation($calculation, $deposit_amount, $settings);
         $needs_height_weight = $this->requires_height_weight($calculation->post_id);
+        $column_options = ['number'=>'#', 'first_name'=>'Ime', 'last_name'=>'Prezime', 'email'=>'Email', 'phone'=>'Telefon', 'height'=>'Visina', 'weight'=>'Težina', 'transport'=>'Prevoz', 'price'=>'Cena', 'paid'=>'Plaćeno', 'remaining'=>'Ostalo', 'note'=>'Napomena', 'action'=>'Akcije', 'minor'=>'Maloletan'];
+        $saved_columns = get_post_meta($calculation->post_id, '_linktema_columns_' . $calculation_id, true);
+        $visible_columns = is_array($saved_columns) ? $saved_columns : array_keys(array_diff_key($column_options, array_flip($needs_height_weight ? ['note'] : ['height', 'weight', 'note'])));
         $summary_offset = $needs_height_weight ? '63%' : '57%';
         $passengers = count(array_keys(array_column($registrations, 'transport'), 'nas_prevoz', true));
         $van_passenger_seats = $settings['van_passenger_seats'];
@@ -449,15 +452,20 @@ final class LinkTema_Prijave_Admin {
             'cancellation_reason' => $is_cancelled ? $cancellation_reason : '',
         ], ['id' => $calculation_id], ['%s', '%d', '%f', '%f', '%f', '%f', '%f', '%f', '%f', '%f', '%d', '%s'], ['%d']);
         if ($saved === false) wp_die('Kalkulacija nije sačuvana. Proveri iznose i pokušaj ponovo.');
+        if (isset($_POST['linktema_columns_present'])) {
+            $allowed = ['number', 'first_name', 'last_name', 'email', 'phone', 'height', 'weight', 'transport', 'price', 'paid', 'remaining', 'note', 'action', 'minor'];
+            $selected = array_values(array_intersect($allowed, array_map('sanitize_key', (array) ($_POST['linktema_columns'] ?? []))));
+            update_post_meta((int) $calculation->post_id, '_linktema_columns_' . $calculation_id, $selected);
+        }
         update_post_meta((int) $calculation->post_id, '_linktema_is_cancelled', $is_cancelled ? '1' : '0');
         update_post_meta((int) $calculation->post_id, '_linktema_cancellation_reason', $is_cancelled ? $cancellation_reason : '');
         $rows = isset($_POST['linktema_registrations']) && is_array($_POST['linktema_registrations']) ? wp_unslash($_POST['linktema_registrations']) : [];
         foreach ($rows as $id => $row) {
             $data = $this->registration_data($row);
-            if ($data) $wpdb->update($registrations, $data, ['id' => absint($id), 'calculation_id' => $calculation_id], ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%d'], ['%d', '%d']);
+            if ($data) $wpdb->update($registrations, $data, ['id' => absint($id), 'calculation_id' => $calculation_id], null, ['%d', '%d']);
         }
         $new = $this->registration_data(wp_unslash($_POST['linktema_new_registration'] ?? []));
-        if ($new) $wpdb->insert($registrations, array_merge($new, ['post_id' => (int) $calculation->post_id, 'calculation_id' => $calculation_id, 'created_at' => current_time('mysql'), 'created_by' => get_current_user_id()]), ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%f', '%d', '%d', '%d', '%s', '%d']);
+        if ($new) $wpdb->insert($registrations, array_merge($new, ['post_id' => (int) $calculation->post_id, 'calculation_id' => $calculation_id, 'created_at' => current_time('mysql'), 'created_by' => get_current_user_id()]));
         wp_safe_redirect(add_query_arg(['page' => 'linktema-calculations', 'calculation_id' => $calculation_id], admin_url('admin.php')));
         exit;
     }
@@ -1374,7 +1382,7 @@ final class LinkTema_Prijave_Admin {
         if ($first_name === '' && $last_name === '') return null;
         $transport = sanitize_key($row['transport'] ?? 'sopstveni_prevoz');
         if (!in_array($transport, ['nas_prevoz', 'sopstveni_prevoz'], true)) $transport = 'sopstveni_prevoz';
-        return ['first_name' => $first_name, 'last_name' => $last_name, 'email' => sanitize_email($row['email'] ?? ''), 'phone' => sanitize_text_field($row['phone'] ?? ''), 'height' => sanitize_text_field($row['height'] ?? ''), 'weight' => sanitize_text_field($row['weight'] ?? ''), 'transport' => $transport, 'paid' => $this->money_value($row['paid'] ?? ''), 'risk_is_minor' => !empty($row['is_minor']) ? 1 : 0];
+        return ['first_name' => $first_name, 'last_name' => $last_name, 'email' => sanitize_email($row['email'] ?? ''), 'phone' => sanitize_text_field($row['phone'] ?? ''), 'height' => sanitize_text_field($row['height'] ?? ''), 'weight' => sanitize_text_field($row['weight'] ?? ''), 'transport' => $transport, 'paid' => $this->money_value($row['paid'] ?? ''), 'risk_is_minor' => !empty($row['is_minor']) ? 1 : 0, 'participant_note' => sanitize_textarea_field($row['participant_note'] ?? '')];
     }
 
     private function surcharge_passengers($value) {

@@ -123,16 +123,20 @@ if ($report_guide instanceof WP_User) {
             <?php endif; ?>
         </div>
 
+        <details class="linktema-column-picker">
+            <summary>Prikaži kolone</summary>
+            <input type="hidden" name="linktema_columns_present" value="1">
+            <?php foreach ($column_options as $key => $label) : ?>
+                <label><input type="checkbox" name="linktema_columns[]" value="<?php echo esc_attr($key); ?>" <?php checked(in_array($key, $visible_columns, true)); ?>> <?php echo esc_html($label); ?></label>
+            <?php endforeach; ?>
+            <p>Izbor se čuva dugmetom „Sačuvaj tabelu“.</p>
+        </details>
         <div class="linktema-table-scroll">
             <table class="widefat striped linktema-calculation-table">
                 <colgroup>
-                <?php if ($needs_height_weight) : ?>
-                    <col class="col-number"><col class="col-first-name"><col class="col-last-name"><col class="col-email"><col class="col-phone"><col class="col-height"><col class="col-weight"><col class="col-transport"><col class="col-price"><col class="col-paid"><col class="col-remaining"><col class="col-action"><col class="col-minor">
-                <?php else : ?>
-                    <col class="col-number"><col class="col-first-name"><col class="col-last-name"><col class="col-email"><col class="col-phone"><col class="col-transport"><col class="col-price"><col class="col-paid"><col class="col-remaining"><col class="col-action"><col class="col-minor">
-                <?php endif; ?>
+                    <col class="col-number"><col class="col-first-name"><col class="col-last-name"><col class="col-email"><col class="col-phone"><col class="col-height"><col class="col-weight"><col class="col-transport"><col class="col-price"><col class="col-paid"><col class="col-remaining"><col class="col-note"><col class="col-action"><col class="col-minor">
                 </colgroup>
-                <thead><tr><th>#</th><th>Ime</th><th>Prezime</th><th>Email</th><th>Telefon</th><?php if ($needs_height_weight) : ?><th>Visina</th><th>Težina</th><?php endif; ?><th>Prevoz</th><th>Cena</th><th>Plaćeno</th><th>Ostalo</th><th></th><th title="Kada je čekirano, mejl u redu pripada roditelju ili zakonskom zastupniku.">Maloletan</th></tr></thead>
+                <thead><tr><th>#</th><th>Ime</th><th>Prezime</th><th>Email</th><th>Telefon</th><th>Visina</th><th>Težina</th><th>Prevoz</th><th>Cena</th><th>Plaćeno</th><th>Ostalo</th><th>Napomena</th><th></th><th title="Kada je čekirano, mejl u redu pripada roditelju ili zakonskom zastupniku.">Maloletan</th></tr></thead>
                 <tbody>
                 <?php $number = 1; foreach ($registrations as $registration) : ?>
                     <?php
@@ -151,11 +155,12 @@ if ($report_guide instanceof WP_User) {
                         <td><input name="<?php echo esc_attr($prefix); ?>[last_name]" value="<?php echo esc_attr($registration->last_name); ?>"></td>
                         <td><input name="<?php echo esc_attr($prefix); ?>[email]" value="<?php echo esc_attr($registration->email); ?>"></td>
                         <td><input name="<?php echo esc_attr($prefix); ?>[phone]" value="<?php echo esc_attr($registration->phone); ?>"></td>
-                        <?php if ($needs_height_weight) : ?><td><input name="<?php echo esc_attr($prefix); ?>[height]" value="<?php echo esc_attr($registration->height ?? ''); ?>" placeholder="cm"></td><td><input name="<?php echo esc_attr($prefix); ?>[weight]" value="<?php echo esc_attr($registration->weight ?? ''); ?>" placeholder="kg"></td><?php endif; ?>
+                        <td><input name="<?php echo esc_attr($prefix); ?>[height]" value="<?php echo esc_attr($registration->height ?? ''); ?>" placeholder="cm"></td><td><input name="<?php echo esc_attr($prefix); ?>[weight]" value="<?php echo esc_attr($registration->weight ?? ''); ?>" placeholder="kg"></td>
                         <td><select class="linktema-transport" name="<?php echo esc_attr($prefix); ?>[transport]"><option value="sopstveni_prevoz" <?php selected($registration->transport, 'sopstveni_prevoz'); ?>>Sopstveni</option><option value="nas_prevoz" <?php selected($registration->transport, 'nas_prevoz'); ?>>Naš</option></select></td>
                         <td class="linktema-row-price"><?php echo esc_html($this->money_label($row_price)); ?> RSD</td>
                         <td><input class="linktema-paid" name="<?php echo esc_attr($prefix); ?>[paid]" type="number" min="0" value="<?php echo esc_attr($registration->paid); ?>"></td>
                         <td class="linktema-row-remaining"><?php echo esc_html($this->money_label($row_price - $registration->paid)); ?> RSD</td>
+                        <td><input name="<?php echo esc_attr($prefix); ?>[participant_note]" value="<?php echo esc_attr($registration->participant_note ?? ''); ?>" placeholder="Napomena"></td>
                         <td class="linktema-row-actions">
                             <?php if ($registration->email) : ?>
                                 <?php if (!empty($registration->deposit_sent_at)) : ?><span class="linktema-deposit-sent" title="Akontacija poslata"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span></span><a class="linktema-send-deposit linktema-send-again" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju ponovo" title="Pošalji akontaciju ponovo"><span class="dashicons dashicons-update" aria-hidden="true"></span></a><?php else : ?><a class="linktema-send-deposit" href="<?php echo esc_url($deposit_url); ?>" aria-label="Pošalji akontaciju" title="Pošalji akontaciju"><span class="dashicons dashicons-email-alt" aria-hidden="true"></span></a><?php endif; ?>
@@ -172,7 +177,7 @@ if ($report_guide instanceof WP_User) {
                         <td class="linktema-minor-cell" title="Mejl u ovom redu pripada roditelju ili zakonskom zastupniku."><input type="hidden" name="<?php echo esc_attr($prefix); ?>[is_minor]" value="<?php echo !empty($registration->risk_statement_accepted_at) && !empty($registration->risk_is_minor) ? '1' : '0'; ?>"><input class="linktema-minor-checkbox" type="checkbox" name="<?php echo esc_attr($prefix); ?>[is_minor]" value="1" <?php checked(!empty($registration->risk_is_minor)); ?><?php disabled(!empty($registration->risk_statement_accepted_at)); ?> aria-label="Učesnik je maloletan"></td>
                     </tr>
                 <?php endforeach; ?>
-                    <tr class="linktema-new-row"><td>+</td><td><input name="linktema_new_registration[first_name]" placeholder="Novo ime"></td><td><input name="linktema_new_registration[last_name]" placeholder="Novo prezime"></td><td><input name="linktema_new_registration[email]" placeholder="Email roditelja ako je učesnik maloletan"></td><td><input name="linktema_new_registration[phone]" placeholder="Telefon"></td><?php if ($needs_height_weight) : ?><td><input name="linktema_new_registration[height]" placeholder="cm"></td><td><input name="linktema_new_registration[weight]" placeholder="kg"></td><?php endif; ?><td><select class="linktema-transport" name="linktema_new_registration[transport]"><option value="sopstveni_prevoz">Sopstveni</option><option value="nas_prevoz">Naš</option></select></td><td class="linktema-row-price"><?php echo esc_html($this->money_label($base_price)); ?> RSD</td><td><input class="linktema-paid" name="linktema_new_registration[paid]" type="number" min="0"></td><td class="linktema-row-remaining">—</td><td>Novi</td><td class="linktema-minor-cell" title="Mejl u ovom redu pripada roditelju ili zakonskom zastupniku."><input type="hidden" name="linktema_new_registration[is_minor]" value="0"><input class="linktema-minor-checkbox" type="checkbox" name="linktema_new_registration[is_minor]" value="1" aria-label="Učesnik je maloletan"></td></tr>
+                    <tr class="linktema-new-row"><td>+</td><td><input name="linktema_new_registration[first_name]" placeholder="Novo ime"></td><td><input name="linktema_new_registration[last_name]" placeholder="Novo prezime"></td><td><input name="linktema_new_registration[email]" placeholder="Email roditelja ako je učesnik maloletan"></td><td><input name="linktema_new_registration[phone]" placeholder="Telefon"></td><td><input name="linktema_new_registration[height]" placeholder="cm"></td><td><input name="linktema_new_registration[weight]" placeholder="kg"></td><td><select class="linktema-transport" name="linktema_new_registration[transport]"><option value="sopstveni_prevoz">Sopstveni</option><option value="nas_prevoz">Naš</option></select></td><td class="linktema-row-price"><?php echo esc_html($this->money_label($base_price)); ?> RSD</td><td><input class="linktema-paid" name="linktema_new_registration[paid]" type="number" min="0"></td><td class="linktema-row-remaining">—</td><td><input name="linktema_new_registration[participant_note]" placeholder="Napomena"></td><td>Novi</td><td class="linktema-minor-cell" title="Mejl u ovom redu pripada roditelju ili zakonskom zastupniku."><input type="hidden" name="linktema_new_registration[is_minor]" value="0"><input class="linktema-minor-checkbox" type="checkbox" name="linktema_new_registration[is_minor]" value="1" aria-label="Učesnik je maloletan"></td></tr>
                 </tbody>
             </table>
         </div>
